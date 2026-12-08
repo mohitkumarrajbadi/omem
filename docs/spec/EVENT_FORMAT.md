@@ -20,13 +20,15 @@ All hashed JSON is canonicalized with **RFC 8785 (JCS)**, UTF-8 encoded.
 
 ```
 view = { v:2, event_id, run_id, sequence, type, actor, ts_us, causation_id, correlation_id,
-         idempotency_key, payload, payload_ref, payload_hash, prev_hash, signer_id, key_id }
+         idempotency_key, payload, payload_ref, payload_hash, prev_hash, signer_id, key_id, class }
 event_hash = hex( SHA-256( "omem.event.v2\0" || JCS(view) ) )
 ```
 
 `ts_us` = integer microseconds (`round(timestamp * 1e6)`). `event_hash` and `signature` are not part of `view`.
-`payload_ref`, if set, MUST be accompanied by `payload_hash`, a commitment to the referenced content
-(`SHA-256("omem.payload.v2\0" || content)` is the recommended form).
+`payload_ref`, if set, MUST be accompanied by `payload_hash`, a commitment to the referenced content.
+The commitment MUST be **tenant-keyed**: `HMAC-SHA256(tenant_key, "omem.payload.v2\0" || content)`.
+An unkeyed hash of guessable content is a fingerprint (anyone can confirm a guess) and is NOT recommended.
+The verifier cannot check the commitment without the tenant key and does not fetch referenced content.
 
 ## 3. Chain
 
@@ -101,6 +103,14 @@ What a passing `omem verify` does **not** establish:
 11. **Scope:** only the SQLite and in-memory stores are implemented and tested. Other stores must pass `tests/conformance`. Not independently audited; passes local tests only.
 12. **Read-only verification** uses SQLite `mode=ro` (or `immutable=1` when no `-wal` exists). With a live WAL SQLite may maintain the `-shm` index file; the main database and WAL are not modified. `immutable=1` must not be used against a database that is being written concurrently.
 
+## 7a. Event class (mandatory in v2)
+
+Every v2 event carries `class` inside the hashed view: `"evidence"` or `"telemetry"`. A missing or other
+value is rejected by the writer and reported BROKEN by the verifier. Reserved first-party type families
+`audit.*` and `prov.*` MUST be `evidence`; `trace.*` MUST be `telemetry`; every other type
+(core types and `custom.*`) MUST be `evidence`. Reserved families are writable only by OMem internals,
+never through public APIs. Evidence is never sampled; telemetry is lower assurance and may be sampled.
+
 ## 8. Test vectors
 
 Signer seed = bytes `00 01 ... 1f`.
@@ -115,17 +125,17 @@ Event 1 (`run_started`, actor `system`, timestamp 1700000000.5, payload `{"goal"
 `event_id=evt_1`, `signer_id=key:d99a2c5043748891`):
 
 ```
-JCS(view) = {"actor":"system","causation_id":null,"correlation_id":null,"event_id":"evt_1","idempotency_key":null,"key_id":"d99a2c5043748891","payload":{"goal":"x","n":1.5,"u":"é"},"payload_hash":null,"payload_ref":null,"prev_hash":"ba822c8f0ae60001c8495c42c5c739ccf555605926376c752b6f7c67069c9474","run_id":"run_vec","sequence":1,"signer_id":"key:d99a2c5043748891","ts_us":1700000000500000,"type":"run_started","v":2}
-event_hash  = d06770e9eed4edcb588232de2fae7e746b0f46822e58d4b1798334cb153a3bda
-signature   = 0336902c8c315df76e83c711d07dedbf02353ce7ed3752eb3fbcf94924181cf812ef566af24a63e5f85b90009db097d7cbb09afa2bfa22209daff2059f481b07
+JCS(view) = {"actor":"system","causation_id":null,"class":"evidence","correlation_id":null,"event_id":"evt_1","idempotency_key":null,"key_id":"d99a2c5043748891","payload":{"goal":"x","n":1.5,"u":"é"},"payload_hash":null,"payload_ref":null,"prev_hash":"ba822c8f0ae60001c8495c42c5c739ccf555605926376c752b6f7c67069c9474","run_id":"run_vec","sequence":1,"signer_id":"key:d99a2c5043748891","ts_us":1700000000500000,"type":"run_started","v":2}
+event_hash  = 0e4eb2b9ef619443777aacf5a661243f33b16a72f6dd9a7403b52b56f4c43495
+signature   = 1755cc8a313d9c5eedfb80d8c889e6eed9cb3b81e27865c80afa94c996eb170e68e3641c2f49dbcece50387255cb200efa991bc4d297e023a50db763e4ce410b
 ```
 
 Event 2 (`run_sealed`, actor `system`, timestamp 1700000001.0, payload `{"final_seq":1}`, `event_id=evt_2`):
 
 ```
-event_hash  = 7b542530033d0968d7d201dcca2ce1bffd18185b3d40a71f16dd2b9a0d5a12c3
-signature   = e7e89efc588a36f26b9debac6fac82cb92c4942fe40702f560145b472e6abf0a12bdb710e05be9114912efc93aa83017f271eb07722063480666830249f77103
-head(run_vec, 2) signature = bda8b27bd8d311e7816ce75038272b4f0cdd7bfeef4d71555dcd524eb8a9e2d0c687c3bb6e6e8e7081770a4bf5dd106977d55236017ad51c765297fad090d708
+event_hash  = 9621ad16ab8fee5c0fe3ad3ce2442bf392b6d18466939569a4a94a10a6dd862c
+signature   = 045cccf362c49542a0717a7b4dcdd8bb287e090964e6033571e9369847ba705f8b38cee25ca7de7cec8805a9f12dad94149bae870591e1166294d9294d885d03
+head(run_vec, 2) signature = 42dc7ce67f19c93cbe175b497064ac27f49bde9899acd4b9cb32730ad010f6a4676d40c8a45648ef01fc0adf93ade588321daa01f4d4dafd0f7e31c86c9aca02
 ```
 
 RFC 8785 number vectors are in `tests/ledger/test_jcs.py`.

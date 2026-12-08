@@ -20,11 +20,11 @@ def _vectors():
     s = Ed25519Signer(bytes(range(32)))
     g = genesis_hash("org-test", "default", "run_vec")
     e1 = RunEvent("evt_1", "run_vec", 1, "run_started", actor="system", timestamp=1700000000.5,
-                  payload={"goal": "x", "n": 1.5, "u": "é"}, schema_version=2, prev_hash=g,
+                  payload={"goal": "x", "n": 1.5, "u": "é"}, schema_version=2, event_class="evidence", prev_hash=g,
                   signer_id=s.signer_id, key_id=s.key_id)
     e1.event_hash = compute_event_hash(e1)
     e2 = RunEvent("evt_2", "run_vec", 2, "run_sealed", actor="system", timestamp=1700000001.0,
-                  payload={"final_seq": 1}, schema_version=2, prev_hash=e1.event_hash,
+                  payload={"final_seq": 1}, schema_version=2, event_class="evidence", prev_hash=e1.event_hash,
                   signer_id=s.signer_id, key_id=s.key_id)
     e2.event_hash = compute_event_hash(e2)
     return s, g, e1, e2

@@ -177,6 +177,13 @@ class ActiveRun:
         )
 
 
+def _event_class_for(event_type: str) -> str:
+    from ..types import FIRST_PARTY_FAMILIES, first_party_family
+
+    fam = first_party_family(event_type)
+    return FIRST_PARTY_FAMILIES[fam] if fam else "evidence"
+
+
 class RunOS:
     """Run lifecycle manager — dual-writes events + StatePayload via StateOS."""
 
@@ -417,6 +424,7 @@ class RunOS:
                 payload=payload,
                 payload_ref=payload_ref,
                 schema_version=SCHEMA_V2,
+                event_class=_event_class_for(event_type),
                 payload_hash=payload_hash,
                 prev_hash=prev,
                 signer_id=signer.signer_id if signer else None,
@@ -507,8 +515,9 @@ class RunOS:
         idempotency_key: Optional[str] = None,
         payload_ref: Optional[str] = None,
         payload_hash: Optional[str] = None,
+        first_party: bool = False,
     ) -> RunEvent:
-        if not is_valid_run_event_type(event_type):
+        if not is_valid_run_event_type(event_type, first_party=first_party):
             raise RunEventError(f"Invalid event type: {event_type!r}")
 
         with self._lock:
