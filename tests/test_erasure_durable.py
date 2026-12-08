@@ -101,3 +101,15 @@ def test_plain_delete_persists_inactive_state(env):
     assert _count(env, "drop", active_only=True) == 0
     b = _open(env)
     assert all(m.id != mid for m in b.all(namespace="drop"))
+
+
+@pytest.mark.parametrize("how", ["clear", "erase"])
+def test_erased_content_is_not_recallable_in_same_instance(env, how):
+    a, mid = _seed(env)
+    if how == "clear":
+        a.clear(namespace="drop")
+    else:
+        assert a.erase(mid) is True
+    hits = a.recall("quarterly incident report payments team", top_k=10)
+    assert all("drop-me" not in m.content for m in hits)
+    assert a.erase("mem_does_not_exist") is False

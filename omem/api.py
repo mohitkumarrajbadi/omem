@@ -192,6 +192,12 @@ class OMem:
         self._audit.log("delete", memory_id=memory_id)
         return result
 
+    def erase(self, memory_id: str) -> bool:
+        """Permanently delete a memory from the backend (right-to-erasure), unlike ``delete``."""
+        result = self.brain.hard_delete(memory_id)
+        self._audit.log("erase", memory_id=memory_id)
+        return result
+
     # Retrieval
 
     def recall(

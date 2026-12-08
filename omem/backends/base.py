@@ -40,3 +40,15 @@ class Backend(ABC):
     @abstractmethod
     def count(self) -> int:
         """Return total number of stored memories."""
+
+    def delete_namespace(self, namespace: str) -> int:
+        """Hard-delete every memory in *namespace*. Return the number deleted.
+
+        Default implementation loops over ``all()``/``delete()``; backends should
+        override with a single statement.
+        """
+        n = 0
+        for m in self.all():
+            if getattr(m, "namespace", None) == namespace and self.delete(m.id):
+                n += 1
+        return n

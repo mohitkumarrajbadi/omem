@@ -585,7 +585,7 @@ class GovernanceOS:
 
     def _delete_memory_id(self, memory_id: str, report: DeletionReport) -> None:
         try:
-            success = self._omem.delete(memory_id)
+            success = self._omem.erase(memory_id)
             if success:
                 report.deleted_memories += 1
         except Exception as exc:
@@ -598,8 +598,8 @@ class GovernanceOS:
                 mid = getattr(m, "id", None)
                 if mid:
                     try:
-                        self._omem.delete(mid)
-                        report.deleted_memories += 1
+                        if self._omem.erase(mid):
+                            report.deleted_memories += 1
                     except Exception as exc:
                         report.errors.append(f"Failed to delete {mid!r}: {exc}")
         except Exception as exc:
@@ -616,8 +616,8 @@ class GovernanceOS:
                     mid = getattr(m, "id", None)
                     if mid:
                         try:
-                            self._omem.delete(mid)
-                            report.deleted_memories += 1
+                            if self._omem.erase(mid):
+                                report.deleted_memories += 1
                         except Exception as exc:
                             report.errors.append(f"Failed to delete {mid!r}: {exc}")
         except Exception as exc:

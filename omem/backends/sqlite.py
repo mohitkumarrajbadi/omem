@@ -330,6 +330,16 @@ class SQLiteBackend(Backend):
 
         return self._txn(inner)
 
+    def delete_namespace(self, namespace: str) -> int:
+        def inner(conn):
+            cur = conn.execute("DELETE FROM memories WHERE namespace = ?", (namespace,))
+            n = cur.rowcount
+            conn.execute("DELETE FROM memory_edges WHERE namespace = ?", (namespace,))
+            conn.commit()
+            return n
+
+        return self._txn(inner)
+
     def clear(self) -> None:
         def inner(conn):
             conn.execute("DELETE FROM memories")
