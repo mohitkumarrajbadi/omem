@@ -125,12 +125,15 @@ class LedgerConfig:
     signer: Optional[Any] = None  # omem.ledger.sign.Ed25519Signer
     head_every_n: int = 100
     head_every_s: float = 60.0
+    auto_seal: bool = True  # seal on complete_run/fail_run when the ledger is enabled
 
     @classmethod
     def from_env(cls) -> "LedgerConfig":
         """Ledger is OPT-IN: set ``OMEM_LEDGER=1``. (Default flips after Phase 2.)"""
         on = os.environ.get("OMEM_LEDGER", "0").strip().lower() in ("1", "true", "on", "yes")
         cfg = cls(enabled=on, org_id=os.environ.get("OMEM_ORG_ID", "local"))
+        if os.environ.get("OMEM_LEDGER_AUTOSEAL", "1").strip().lower() in ("0", "false", "off", "no"):
+            cfg.auto_seal = False
         key_file = os.environ.get("OMEM_LEDGER_KEY_FILE")
         if key_file and on:
             from .sign import Ed25519Signer

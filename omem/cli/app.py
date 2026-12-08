@@ -1769,8 +1769,57 @@ def verify_cmd(ctx, run_id, db_path, pubkey, org, expect_head, require_sealed, a
     ctx.exit(1 if bad else 0)
 
 
+@click.group("head")
+def head_group():
+    """Signed ledger heads, for storage by an external witness."""
+
+
+@head_group.command("export")
+@click.argument("run_id")
+@click.option("--db", "db_path", default=None, help="SQLite path (default ~/.omem/brain.db).")
+@click.option("--out", default=None, type=click.Path(), help="Write JSON here (default: stdout).")
+@click.option("--latest", is_flag=True, help="Only the most recent head.")
+@click.pass_context
+def head_export(ctx, run_id, db_path, out, latest):
+    """Export a run's signed heads + current tip (read-only; never migrates)."""
+    from ..ledger.readonly import load_run_readonly
+
+    db = db_path or (ctx.obj or {}).get("db_path") or os.path.expanduser("~/.omem/brain.db")
+    try:
+        loaded = load_run_readonly(db, run_id)
+    except FileNotFoundError:
+        raise click.ClickException(f"database not found: {db}")
+    except Exception as exc:
+        raise click.ClickException(f"cannot read {db} read-only: {exc}")
+    evs = loaded["events"]
+    if not evs:
+        raise click.ClickException(f"run not found or empty: {run_id}")
+    if evs[-1].schema_version < 2:
+        raise click.ClickException("run has no chained events (ledger was not enabled)")
+    meta = loaded["meta"] or {}
+    heads = loaded["heads"][-1:] if latest else loaded["heads"]
+    doc = {
+        "format": "omem.heads.v1",
+        "run_id": run_id,
+        "org_id": meta.get("org_id"),
+        "namespace": meta.get("namespace") or loaded["namespace"],
+        "tip": {"seq": evs[-1].sequence, "event_hash": evs[-1].event_hash},
+        "heads": [
+            {k: h.get(k) for k in ("seq", "event_hash", "key_id", "signature", "ts")} for h in heads
+        ],
+    }
+    text = json.dumps(doc, indent=2, sort_keys=True)
+    if out:
+        with open(out, "w") as fh:
+            fh.write(text + "\n")
+        success(f"wrote {len(doc['heads'])} head(s) for {run_id} to {out}")
+    else:
+        click.echo(text)
+
+
 cli.add_command(ledger_group)
 cli.add_command(verify_cmd)
+cli.add_command(head_group)
 
 
 # ---------------------------------------------------------------------------

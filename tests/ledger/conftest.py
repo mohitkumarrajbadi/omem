@@ -10,6 +10,14 @@ from omem.state.run_store import SQLiteRunStore
 ORG = "org-test"
 
 
+@pytest.fixture(autouse=True)
+def _allow_public_test_seeds(monkeypatch):
+    """Tests use the published spec seeds; production code refuses them."""
+    monkeypatch.setenv("OMEM_LEDGER_ALLOW_TEST_KEYS", "1")
+    monkeypatch.delenv("OMEM_LEDGER", raising=False)
+    monkeypatch.delenv("OMEM_LEDGER_KEY_FILE", raising=False)
+
+
 @pytest.fixture
 def signer():
     return Ed25519Signer(bytes(range(32)))
