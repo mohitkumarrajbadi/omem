@@ -42,7 +42,7 @@ def test_forced_id_collision_with_different_content_keeps_both(mem):
 def test_natural_hash_collision_keeps_both_and_reports(mem, monkeypatch):
     import omem.core.engine.add as add_mod
 
-    monkeypatch.setattr(add_mod, "_fast_hash", lambda s: "deadbeef0000")
+    monkeypatch.setattr(add_mod, "_scoped_memory_id", lambda ns, c: "deadbeef0000")
     seen = []
     monkeypatch.setattr(type(mem.brain), "_on_id_collision", lambda self, old, new, ns: seen.append((old, new, ns)), raising=False)
     i1 = mem.add(A, namespace="ns", importance=0.9)
@@ -59,7 +59,7 @@ def test_natural_hash_collision_keeps_both_and_reports(mem, monkeypatch):
 def test_collision_across_namespaces_is_not_a_duplicate(mem, monkeypatch):
     import omem.core.engine.add as add_mod
 
-    monkeypatch.setattr(add_mod, "_fast_hash", lambda s: "deadbeef0000")
+    monkeypatch.setattr(add_mod, "_scoped_memory_id", lambda ns, c: "deadbeef0000")
     i1 = mem.add(A, namespace="ns", importance=0.9)
     i2 = mem.add(A, namespace="ns2", importance=0.9)
     assert i1 != i2 and _contents(mem, "ns2") == [A]
@@ -70,7 +70,7 @@ def test_collision_derived_id_survives_reload(tmp_path, monkeypatch):
     monkeypatch.setenv("OMEM_AUDIT_DB_PATH", str(tmp_path / "a.db"))
     import omem.core.engine.add as add_mod
 
-    monkeypatch.setattr(add_mod, "_fast_hash", lambda s: "deadbeef0000")
+    monkeypatch.setattr(add_mod, "_scoped_memory_id", lambda ns, c: "deadbeef0000")
     m = OMem(backend="sqlite", db_path=str(tmp_path / "b.db"), embedding_provider="local")
     i1 = m.add(A, namespace="ns", importance=0.9)
     i2 = m.add(C, namespace="ns", importance=0.9)
