@@ -9,7 +9,7 @@ from typing import Callable, Dict, List, Optional
 
 from .backends.sqlite import SQLiteBackend
 from .core.engine import BrainTrace, DreamResult, ForgetResult
-from .governance.audit import AuditLogger
+from .governance.audit import AuditLogger, query_audit_fields
 from .types import Memory, MemoryTier, MemoryType, RetrievalExplanation
 
 logger = logging.getLogger(__name__)
@@ -334,7 +334,9 @@ class OMem:
             elif time_range == "last_week":
                 results = [m for m in results if now - m.timestamp < one_day * 7]
 
-        self._audit.log("recall", namespace=namespace or "", query=query[:200])
+        self._audit.log(
+            "recall", namespace=namespace or "", **query_audit_fields(query, namespace or "")
+        )
         return results[:top_k]
 
     def get(self, memory_id: str) -> Optional[Memory]:

@@ -1,5 +1,7 @@
 """Async audit trail stored in a separate audit.db (WAL mode)."""
 
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -8,9 +10,44 @@ import sqlite3
 import threading
 import time
 import uuid
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
+
+def _tenant_org(namespace: str) -> str:
+    try:
+        from ..backends.pg_session import resolve_pg_session
+
+        return resolve_pg_session(fallback_namespace=namespace or "default").org_id or ""
+    except Exception:
+        return ""
+
+
+def query_audit_fields(query: str, namespace: str = "") -> Dict[str, Any]:
+    """Audit-safe description of a recall query. NEVER includes the query text.
+
+    Always ``query_len``. With ``OMEM_TENANT_HMAC_KEY`` (hex, >= 16 bytes) also
+    ``query_hmac``: HMAC-SHA256 under a per-tenant subkey (org + namespace), so tags
+    are not comparable across tenants and are not an unkeyed content fingerprint.
+    """
+    out: Dict[str, Any] = {"query_len": len(query or "")}
+    raw = os.environ.get("OMEM_TENANT_HMAC_KEY", "").strip()
+    if not raw:
+        return out
+    try:
+        key = bytes.fromhex(raw)
+        if len(key) < 16:
+            raise ValueError("too short")
+    except ValueError:
+        logger.warning("OMEM_TENANT_HMAC_KEY is not valid hex of >= 16 bytes; recall tag omitted")
+        return out
+    sub = hmac.new(
+        key, b"omem.audit.query\0" + _tenant_org(namespace).encode() + b"\0" + (namespace or "").encode(),
+        hashlib.sha256,
+    ).digest()
+    out["query_hmac"] = hmac.new(sub, (query or "").encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return out
+
 
 class AuditLogger:
     """Non-blocking audit trail that persists operations to a separate SQLite DB.
