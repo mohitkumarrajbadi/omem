@@ -586,6 +586,7 @@ RUN_EVENT_TYPES = frozenset({
     "run_resumed",
     "run_completed",
     "fork_created",
+    "run_sealed",
 })
 
 RUN_STATUSES = frozenset({
@@ -696,8 +697,28 @@ class RunEvent:
     payload: Dict[str, Any] = field(default_factory=dict)
     payload_ref: Optional[str] = None
     schema_version: int = 1
+    # Ledger fields (schema_version >= 2); see omem.ledger / docs/spec/EVENT_FORMAT.md
+    payload_hash: Optional[str] = None
+    prev_hash: Optional[str] = None
+    event_hash: Optional[str] = None
+    signer_id: Optional[str] = None
+    key_id: Optional[str] = None
+    signature: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
+        d = self._base_dict()
+        if self.schema_version >= 2:
+            d.update(
+                payload_hash=self.payload_hash,
+                prev_hash=self.prev_hash,
+                event_hash=self.event_hash,
+                signer_id=self.signer_id,
+                key_id=self.key_id,
+                signature=self.signature,
+            )
+        return d
+
+    def _base_dict(self) -> Dict[str, Any]:
         return {
             "event_id": self.event_id,
             "run_id": self.run_id,
@@ -728,6 +749,12 @@ class RunEvent:
             payload=dict(d.get("payload") or {}),
             payload_ref=d.get("payload_ref"),
             schema_version=int(d.get("schema_version", 1)),
+            payload_hash=d.get("payload_hash"),
+            prev_hash=d.get("prev_hash"),
+            event_hash=d.get("event_hash"),
+            signer_id=d.get("signer_id"),
+            key_id=d.get("key_id"),
+            signature=d.get("signature"),
         )
 
 
