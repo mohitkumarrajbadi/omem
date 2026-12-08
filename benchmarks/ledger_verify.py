@@ -1,6 +1,6 @@
 """Benchmark: verify a 100k-event hash chain (no signatures, then Ed25519).
 
-Usage: python benchmarks/ledger_verify.py [N]
+Usage: python benchmarks/ledger_verify.py [N] [REPEATS]
 Method: events are built in memory with the production hashing code, then
 verify_run() is timed (perf_counter, single run, single thread). Also times
 SQLite append throughput and SQLite load+verify for N_DB events.
@@ -18,6 +18,12 @@ from omem.state.run_store import SQLiteRunStore
 from omem.types import RunEvent
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 100_000
+REPEATS = int(sys.argv[2]) if len(sys.argv) > 2 else 5
+
+
+def stats(xs):
+    xs = sorted(xs)
+    return "min=%.2fs median=%.2fs max=%.2fs (n=%d)" % (xs[0], xs[len(xs) // 2], xs[-1], len(xs))
 
 
 def build(n, signer=None):
@@ -35,13 +41,17 @@ def build(n, signer=None):
     return out
 
 
-t = time.perf_counter(); evs = build(N); tb = time.perf_counter() - t
-t = time.perf_counter(); r = verify_run(evs, run_id="r", org_id="o", namespace="default"); tv = time.perf_counter() - t
-print("events=%d state=%s build=%.2fs verify(hash only)=%.2fs (%.0f ev/s)" % (N, r.state, tb, tv, N / tv))
+evs = build(N)
+ts = []
+for _ in range(REPEATS):
+    t = time.perf_counter(); r = verify_run(evs, run_id="r", org_id="o", namespace="default"); ts.append(time.perf_counter() - t)
+print("verify %d events, hash only, state=%s: %s" % (N, r.state, stats(ts)))
 sg = Ed25519Signer(bytes(range(32)))
 evs = build(N, sg)
-t = time.perf_counter(); r = verify_run(evs, run_id="r", org_id="o", namespace="default", pubkey=sg.public_raw); tv = time.perf_counter() - t
-print("events=%d state=%s verify(hash+Ed25519)=%.2fs (%.0f ev/s)" % (N, r.state, tv, N / tv))
+ts = []
+for _ in range(REPEATS):
+    t = time.perf_counter(); r = verify_run(evs, run_id="r", org_id="o", namespace="default", pubkey=sg.public_raw); ts.append(time.perf_counter() - t)
+print("verify %d events, hash+Ed25519, state=%s: %s" % (N, r.state, stats(ts)))
 
 n_db = 10_000
 with tempfile.TemporaryDirectory() as d:

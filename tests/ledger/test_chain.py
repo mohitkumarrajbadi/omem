@@ -250,15 +250,39 @@ def test_float_payload_roundtrips_through_storage(make_run):
 
 
 def test_failure_to_write_fails_closed(make_run, monkeypatch):
-    runos, rid, _ = make_run(2)
+    """A failed append must: raise, leave the head and rows untouched, not consume a
+    sequence number, not advance the run cursor, and a retry must succeed on a valid chain."""
+    runos, rid, path = make_run(3)
+    store = runos._store
+    head_before = store.get_chain_head(rid)
+    rows_before = len(store.list_events(rid))
+    cursor_before = runos.get_run(rid).last_event_seq
+    real_append = store.append_event
 
     def boom(*a, **k):
         raise sqlite3.OperationalError("disk I/O error")
 
-    monkeypatch.setattr(runos._store, "append_event", boom)
-    monkeypatch.setattr("omem.core.utils.retry.time.sleep", lambda *_: None, raising=False)
-    with pytest.raises(Exception):
-        runos.record_event(rid, "tool_call", {})
+    monkeypatch.setattr(store, "append_event", boom)
+    with pytest.raises(sqlite3.OperationalError):
+        runos.record_event(rid, "tool_call", {"will": "fail"})
+
+    assert store.get_chain_head(rid) == head_before
+    assert len(store.list_events(rid)) == rows_before
+    c = sqlite3.connect(path)
+    try:
+        assert c.execute("SELECT COUNT(*) FROM run_events WHERE run_id=?", (rid,)).fetchone()[0] == rows_before
+        assert c.execute("SELECT COUNT(*) FROM run_events WHERE payload_json LIKE '%will%'").fetchone()[0] == 0
+    finally:
+        c.close()
+    assert runos.get_run(rid).last_event_seq == cursor_before
+    assert verify(path, rid).state == VALID_UNSEALED  # chain still valid after the failure
+
+    monkeypatch.setattr(store, "append_event", real_append)
+    ok = runos.record_event(rid, "tool_call", {"after": "retry"})
+    assert ok.sequence == head_before[0] + 1  # the failed attempt consumed no sequence
+    assert ok.prev_hash == head_before[1]
+    res = verify(path, rid)
+    assert res.state == VALID_UNSEALED and res.events == rows_before + 1 and not res.errors
 
 
 def test_active_run_record_accepts_payload_hash(make_run):
