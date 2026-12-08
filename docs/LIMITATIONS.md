@@ -18,6 +18,10 @@ Plain limits for architects and compliance reviewers.
 - Application-level namespace isolation tests are not a Postgres row-level
   security proof. Live RLS for `omem_app` is operator evidence in omem-cloud
   (`make rls-proof`).
+- `OMem.clear(namespace=...)` currently clears in-memory state only; it does
+  not delete that namespace's rows from the SQLite backend, so the data can
+  reappear after reload (known failing test:
+  `tests/test_clear_namespace_durable.py`). Do not rely on it for erasure.
 - Setting `OMEM_ENCRYPTION_KEY` enables AES-256-GCM at rest. Without that key,
   content is not field-encrypted.
 - Right-to-erasure workflows depend on retention / deletion policy
