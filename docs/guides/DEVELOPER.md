@@ -108,7 +108,7 @@ with AgentState(session_id="incident-agent", backend="memory") as agent:
 |------|------|
 | Store a fact | `agent.remember("…")` |
 | Search | `agent.recall("…", k=5)` |
-| Git-like save | `agent.snapshot(label="…")` / `agent.rollback(id)` |
+| Snapshot / rollback | `agent.snapshot(label="…")` / `agent.rollback(id)` |
 | Crash resume | `start_run` → `checkpoint` → `resume_run` |
 | Context pack | `agent.build_context(task, budget_tokens=…)` |
 | Knowledge edge | `agent.learn("FastAPI", "uses", "Pydantic")` |

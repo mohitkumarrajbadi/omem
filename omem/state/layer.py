@@ -1,6 +1,6 @@
 """StateOS — full production implementation of the v2 state layer.
 
-``StateOS`` gives every AI agent Git-like state semantics:
+``StateOS`` gives every AI agent durable session state with snapshot, rollback and fork:
 
     save()        — persist session state (upsert)
     load()        — restore latest session state
@@ -65,8 +65,8 @@ class StateOS:
     """V2 state layer — full production implementation.
 
     ``StateOS`` manages agent execution state across sessions, crashes,
-    and plan branches. It is the core of the "Git for AI state" capability
-    that differentiates OMem Cloud from raw vector databases.
+    and plan branches. It provides snapshot, rollback and fork of agent state
+    (no commit hashes or content-addressed history).
 
     Backend selection:
         StateOS()                            → in-memory (tests / REPL)
