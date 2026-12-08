@@ -259,3 +259,11 @@ def test_failure_to_write_fails_closed(make_run, monkeypatch):
     monkeypatch.setattr("omem.core.utils.retry.time.sleep", lambda *_: None, raising=False)
     with pytest.raises(Exception):
         runos.record_event(rid, "tool_call", {})
+
+
+def test_active_run_record_accepts_payload_hash(make_run):
+    runos, rid, path = make_run(2)
+    active = runos.get_active_run("sess-1")
+    ev = active.record("tool_call", {}, payload_ref="s3://b/o", payload_hash="ef" * 32)
+    assert ev.payload_hash == "ef" * 32
+    assert verify(path, rid).state == VALID_UNSEALED

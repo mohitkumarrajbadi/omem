@@ -119,6 +119,7 @@ class ActiveRun:
         correlation_id: Optional[str] = None,
         idempotency_key: Optional[str] = None,
         payload_ref: Optional[str] = None,
+        payload_hash: Optional[str] = None,
     ) -> RunEvent:
         return self._os.record_event(
             self.run_id,
@@ -129,6 +130,7 @@ class ActiveRun:
             correlation_id=correlation_id,
             idempotency_key=idempotency_key,
             payload_ref=payload_ref,
+            payload_hash=payload_hash,
         )
 
     def checkpoint(self) -> str:
