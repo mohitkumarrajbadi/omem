@@ -460,7 +460,7 @@ class RunOS:
     def seal_run(self, run_id: str) -> RunEvent:
         """Append a final ``run_sealed`` event and a head. No events may follow."""
         if not self.ledger.enabled:
-            raise RunEventError("seal_run requires the ledger to be enabled")
+            raise RunEventError("seal_run requires the ledger (set OMEM_LEDGER=1)")
         with self._lock:
             head = self._store.get_chain_head(run_id)
             if head is None:

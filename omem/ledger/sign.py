@@ -63,8 +63,19 @@ class Ed25519Signer:
 
     @classmethod
     def from_file(cls, path: str) -> "Ed25519Signer":
+        """Load a hex seed. Refuses files readable/writable by group or others (POSIX)."""
+        if os.name == "posix":
+            mode = os.stat(path).st_mode & 0o777
+            if mode & 0o077:
+                raise LedgerError(
+                    "refusing to load signing key %s with mode %o; run: chmod 600 %s"
+                    % (path, mode, path)
+                )
         with open(path) as fh:
-            return cls(bytes.fromhex(fh.read().strip()))
+            try:
+                return cls(bytes.fromhex(fh.read().strip()))
+            except ValueError:
+                raise LedgerError("signing key file must contain a 32-byte hex seed")
 
     @property
     def public_hex(self) -> str:

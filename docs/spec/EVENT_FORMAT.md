@@ -3,6 +3,9 @@
 Status: **draft, implemented in `omem/ledger/`**. Passes local tests only; not independently reviewed.
 Normative words: MUST / SHOULD as in RFC 2119.
 
+**Enabling:** the ledger is opt-in. Set `OMEM_LEDGER=1` (and optionally `OMEM_LEDGER_KEY_FILE`, mode 0600).
+Without it, events are written as v1 (unchained) and `omem verify` reports `UNCHAINED`.
+
 ## 1. Canonical form
 
 All hashed JSON is canonicalized with **RFC 8785 (JCS)**, UTF-8 encoded.

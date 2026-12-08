@@ -128,11 +128,11 @@ class LedgerConfig:
 
     @classmethod
     def from_env(cls) -> "LedgerConfig":
-        cfg = cls(org_id=os.environ.get("OMEM_ORG_ID", "local"))
-        if os.environ.get("OMEM_LEDGER", "1") in ("0", "false", "off"):
-            cfg.enabled = False
+        """Ledger is OPT-IN: set ``OMEM_LEDGER=1``. (Default flips after Phase 2.)"""
+        on = os.environ.get("OMEM_LEDGER", "0").strip().lower() in ("1", "true", "on", "yes")
+        cfg = cls(enabled=on, org_id=os.environ.get("OMEM_ORG_ID", "local"))
         key_file = os.environ.get("OMEM_LEDGER_KEY_FILE")
-        if key_file:
+        if key_file and on:
             from .sign import Ed25519Signer
 
             cfg.signer = Ed25519Signer.from_file(key_file)

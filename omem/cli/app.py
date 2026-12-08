@@ -1732,28 +1732,30 @@ def verify_cmd(ctx, run_id, db_path, pubkey, org, expect_head, require_sealed, a
     from ..ledger.chain import LedgerError
     from ..ledger.sign import parse_pubkey
     from ..ledger.verify import UNCHAINED, VALID_SEALED, verify_run
-    from ..state.run_store import SQLiteRunStore
+    from ..ledger.readonly import load_run_readonly
 
     db = db_path or (ctx.obj or {}).get("db_path") or os.path.expanduser("~/.omem/brain.db")
-    if not os.path.exists(db):
+    try:
+        loaded = load_run_readonly(db, run_id)  # strictly read-only: never migrates
+    except FileNotFoundError:
         raise click.ClickException(f"database not found: {db}")
-    store = SQLiteRunStore(db)
-    run = store.get_run(run_id)
-    if run is None:
+    except Exception as exc:
+        raise click.ClickException(f"cannot read {db} read-only: {exc}")
+    if not loaded["run_found"] and not loaded["events"]:
         raise click.ClickException(f"run not found: {run_id}")
-    meta = store.get_ledger_meta(run_id)
+    meta = loaded["meta"]
     try:
         pk = parse_pubkey(pubkey) if pubkey else None
     except LedgerError as exc:
         raise click.ClickException(str(exc))
     res = verify_run(
-        store.list_events(run_id),
+        loaded["events"],
         run_id=run_id,
         org_id=org or (meta or {}).get("org_id") or "local",
-        namespace=(meta or {}).get("namespace") or run.namespace,
+        namespace=(meta or {}).get("namespace") or loaded["namespace"] or "default",
         pubkey=pk,
         expect_head=expect_head,
-        heads=store.list_heads(run_id),
+        heads=loaded["heads"],
     )
     if as_json:
         click.echo(json.dumps(res.to_dict(), indent=2))

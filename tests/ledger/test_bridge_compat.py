@@ -146,6 +146,7 @@ def test_cli_keygen_and_env_signing(tmp_path, monkeypatch):
     r = _cli("ledger", "keygen", "--out", key)
     assert r.exit_code == 0 and "public_key=" in r.output
     pub = [l.split("=", 1)[1] for l in r.output.splitlines() if l.startswith("public_key=")][0]
+    monkeypatch.setenv("OMEM_LEDGER", "1")
     monkeypatch.setenv("OMEM_LEDGER_KEY_FILE", key)
     path = str(tmp_path / "e.db")
     os_ = RunOS(store=SQLiteRunStore(path))  # config from env
