@@ -39,6 +39,7 @@ from .exceptions import (
     MergeError,
     RunEventError,
     RunNotFoundError,
+    RunSealedError,
     SessionNamespaceConflictError,
     SessionNotFoundError,
     SnapshotNotFoundError,
@@ -75,5 +76,6 @@ __all__ = [
     "MergeError",
     "RunNotFoundError",
     "RunEventError",
+    "RunSealedError",
     "IdempotencyConflictError",
 ]

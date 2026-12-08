@@ -41,6 +41,7 @@ from .exceptions import (
     CheckpointNotFoundError,
     RunEventError,
     RunNotFoundError,
+    RunSealedError,
     SessionNotFoundError,
 )
 from .run_store import InMemoryRunStore, RunStore, SQLiteRunStore
@@ -400,7 +401,7 @@ class RunOS:
             if head and head[0] > 0:
                 tail = self._store.list_events(run.run_id, from_seq=head[0], limit=1)
                 if tail and tail[0].type == "run_sealed":
-                    raise RunEventError("run %s is sealed; no further events" % run.run_id)
+                    raise RunSealedError("run %s is sealed; no further events" % run.run_id)
             seq = (head[0] + 1) if head else 1
             prev = head[1] if (head and head[1]) else start
             event = RunEvent(
