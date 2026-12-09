@@ -1,3 +1,4 @@
+import os
 import sqlite3
 
 import pytest
@@ -14,6 +15,8 @@ ORG = "org-test"
 def _allow_public_test_seeds(monkeypatch):
     """Tests use the published spec seeds; production code refuses them."""
     monkeypatch.setenv("OMEM_LEDGER_ALLOW_TEST_KEYS", "1")
+    if os.name != "posix":  # key-file perms cannot be checked on Windows; tests opt in explicitly
+        monkeypatch.setenv("OMEM_LEDGER_ALLOW_INSECURE_KEY_PERMS", "1")
     monkeypatch.delenv("OMEM_LEDGER", raising=False)
     monkeypatch.delenv("OMEM_LEDGER_KEY_FILE", raising=False)
 
