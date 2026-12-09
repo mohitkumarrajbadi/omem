@@ -181,7 +181,7 @@ class TestRetentionEnforcement:
         gov.set_policy(RetentionPolicy("team/eng", max_age_days=30))
         report = gov.enforce_retention()
         assert report.memories_evicted == 1
-        mock_omem.delete.assert_called_once_with("old-mem")
+        mock_omem.erase.assert_called_once_with("old-mem")
 
     def test_enforce_age_policy_keeps_recent_memories(self, gov, mock_omem):
         new_memory = MagicMock()

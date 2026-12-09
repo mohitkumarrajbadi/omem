@@ -30,6 +30,19 @@ logger = logging.getLogger(__name__)
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+def _memory_age_ts(m: Any) -> float:
+    """Creation time of a memory. ``Memory`` stores ``timestamp``; older shapes used ``created_at``.
+
+    Unknown age is treated as *now* (never evict on missing data); the previous default of 0 evicted
+    every memory under any age policy.
+    """
+    for attr in ("timestamp", "created_at"):
+        v = getattr(m, attr, None)
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+    return time.time()
+
+
 @dataclass
 class RetentionPolicy:
     """Rule for how long memories in a namespace should be kept.
@@ -312,9 +325,9 @@ class GovernanceOS:
         """Apply all active retention policies immediately.
 
         For each policy:
-          - If ``max_age_days`` is set, soft-delete memories older than N days.
+          - If ``max_age_days`` is set, hard-delete memories older than N days.
           - If ``max_count`` is set, keep only the top N memories by
-            importance score; soft-delete the rest.
+            importance score; hard-delete the rest.
 
         Returns:
             ``RetentionReport`` with counts of evictions and errors.
@@ -367,7 +380,7 @@ class GovernanceOS:
                         cutoff = now - policy.max_age_days * 86400
                         age_exceeded = [
                             m for m in ns_mems
-                            if getattr(m, "created_at", 0) < cutoff
+                            if _memory_age_ts(m) < cutoff
                         ]
                         to_delete.extend(age_exceeded)
 
@@ -390,7 +403,7 @@ class GovernanceOS:
                         if mid and mid not in seen_ids:
                             seen_ids.add(mid)
                             try:
-                                self._omem.delete(mid)
+                                self._omem.erase(mid)  # hard delete: retention is deletion, not archiving
                                 report.memories_evicted += 1
                                 self._audit.log(
                                     "governance_evict",

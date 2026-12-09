@@ -20,8 +20,7 @@ Plain limits for architects and compliance reviewers.
   (`make rls-proof`).
 - `OMem.clear(namespace=...)`, `delete` and governance `delete_scope` now delete rows from the
   SQLite backend (tests: `tests/test_clear_namespace_durable.py`, `tests/test_erasure_durable.py`).
-  The Postgres backend implements the same method but is untested here. The governance retention
-  eviction path still soft-deletes, and backups, WAL files and audit/provenance history are not
+  The Postgres backend implements the same method but is untested here. Retention eviction now hard-deletes (fix/retention-hard-delete), and backups, WAL files and audit/provenance history are not
   scrubbed. Do not treat this as a complete erasure guarantee.
 - Setting `OMEM_ENCRYPTION_KEY` enables AES-256-GCM at rest. Without that key,
   content is not field-encrypted.
