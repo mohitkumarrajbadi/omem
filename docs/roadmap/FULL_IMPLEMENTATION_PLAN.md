@@ -245,7 +245,7 @@ Phase 2 (State Engine) ───────────────────
 ## Phase 2 — State Engine (Priority 1)
 
 **Duration:** 3–4 weeks  
-**Goal:** Git-like agent state — save, snapshot, rollback, fork, checkpoint, resume.
+**Goal:** Agent state — save, snapshot, rollback, fork, checkpoint, resume.
 
 Highest-leverage phase. Fork, rollback, checkpoint, cloud demo, and continuity all depend on it.
 
@@ -1039,7 +1039,7 @@ Every PR must include:
 | AWS/GCP today | OMem Cloud |
 |---------------|------------|
 | Agent teams assemble 5+ services | One `OMEM_ENDPOINT` |
-| No unified state fork/rollback | Git-like agent state |
+| No unified state fork/rollback | Agent state snapshot / fork / rollback |
 | Memory siloed per agent | Org-wide compounding knowledge |
 | Token costs unmanaged | Context engine with measured savings |
 | Agent crash = restart from scratch | Checkpoint/resume |
