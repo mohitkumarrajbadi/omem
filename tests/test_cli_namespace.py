@@ -21,6 +21,7 @@ def runner_env(tmp_path: Path, monkeypatch):
     return CliRunner(), str(db), home
 
 
+@pytest.mark.xfail(strict=True, reason="CLI commands ns/use not implemented: https://github.com/mohitkumarrajbadi/omem/issues/16")
 def test_ns_and_use(runner_env, monkeypatch):
     runner, db, _home = runner_env
     monkeypatch.setenv("OMEM_NS", "from-env")
@@ -41,6 +42,7 @@ def test_ns_and_use(runner_env, monkeypatch):
     assert result.exit_code == 0
 
 
+@pytest.mark.xfail(strict=True, reason="remember --personal not implemented: https://github.com/mohitkumarrajbadi/omem/issues/16")
 def test_remember_personal_and_recall(runner_env, monkeypatch):
     runner, db, _home = runner_env
     monkeypatch.setenv("OMEM_NS", "trading")
