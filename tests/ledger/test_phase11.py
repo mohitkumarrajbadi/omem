@@ -11,7 +11,7 @@ from omem.agent_state import AgentState
 from omem.cli.app import cli
 from omem.ledger.chain import LedgerConfig, LedgerError
 from omem.ledger.sign import Ed25519Signer
-from omem.ledger.verify import BROKEN, VALID_SEALED, VALID_UNSEALED
+from omem.ledger.verify import VALID_SEALED, VALID_UNSEALED
 from omem.state import RunEventError, RunOS
 from omem.state.run_store import SQLiteRunStore
 
@@ -187,7 +187,6 @@ def test_public_test_seeds_refused_without_explicit_env(monkeypatch, tmp_path):
 
 def test_fork_from_sealed_parent_works_and_parent_stays_sealed(tmp_path, signer):
     from omem.state import InMemoryStateBackend, StateOS
-    from omem.types import StatePayload
 
     path = str(tmp_path / "fork.db")
     state = StateOS(backend=InMemoryStateBackend())
