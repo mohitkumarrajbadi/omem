@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from omem.ledger.verify import BROKEN, VALID_SEALED, VALID_UNSEALED
+from omem.ledger.verify import BROKEN, VALID_ANCHORED, VALID_UNSEALED
 from omem.state import RunEventError
 
 from .conftest import ORG, sql, verify
@@ -105,7 +105,7 @@ def test_seal_gives_valid_sealed_and_truncating_seal_does_not(make_run, signer):
     runos, rid, path = make_run(4, signer=signer)
     seal = runos.seal_run(rid)
     res = verify(path, rid, pubkey=signer.public_raw)
-    assert res.state == VALID_SEALED and res.anchor == "seal"
+    assert res.state == VALID_ANCHORED and res.anchor == "seal"
     # without the pubkey a seal is NOT trusted
     assert verify(path, rid).state == VALID_UNSEALED
     # truncate the seal: back to unsealed (and the in-store head for the seal now dangles)
@@ -128,7 +128,7 @@ def test_expect_head_matching_last_event_anchors(make_run):
     runos, rid, path = make_run(4)
     head = runos._store.get_chain_head(rid)[1]
     res = verify(path, rid, expect_head=head)
-    assert res.state == VALID_SEALED and res.anchor == "expected_head"
+    assert res.state == VALID_ANCHORED and res.anchor == "expected_head"
 
 
 def test_forged_signature_wrong_key_and_swapped_key_id(make_run, signer):

@@ -52,6 +52,7 @@ def verify(path, run_id, **kw):
         run_id=run_id,
         namespace=meta["namespace"] if meta else "default",
         heads=store.list_heads(run_id),
+        ledger_meta=meta,
         **kw,
     )
 

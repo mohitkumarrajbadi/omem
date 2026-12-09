@@ -11,7 +11,7 @@ from click.testing import CliRunner
 
 from omem.cli.app import cli
 from omem.ledger import LedgerConfig
-from omem.ledger.verify import BROKEN, UNCHAINED, VALID_SEALED, VALID_UNSEALED
+from omem.ledger.verify import BROKEN, UNCHAINED, VALID_ANCHORED, VALID_UNSEALED
 from omem.state import RunOS
 from omem.state.run_store import SQLiteRunStore
 
@@ -128,7 +128,7 @@ def test_cli_exit_codes(make_run, signer):
     # sealed but verifier has no pubkey -> not trusted
     assert _cli("verify", rid, "--db", path, "--require-sealed").exit_code == 1
     j = json.loads(_cli("verify", rid, "--db", path, "--pubkey", pk, "--json").output)
-    assert j["state"] == VALID_SEALED and j["anchor"] == "seal"
+    assert j["state"] == VALID_ANCHORED and j["anchor"] == "seal"
     sql(path, "UPDATE run_events SET actor='x' WHERE run_id=? AND sequence=2", (rid,))
     r = _cli("verify", rid, "--db", path, "--pubkey", pk)
     assert r.exit_code == 1 and "BROKEN" in r.output
