@@ -4,6 +4,7 @@ import hashlib
 import os
 import sqlite3
 import stat
+import sys
 
 import pytest
 from click.testing import CliRunner
@@ -102,6 +103,7 @@ def test_default_runos_writes_v1_unchained(monkeypatch, tmp_path):
     assert ev.schema_version == 1 and ev.event_hash is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes do not exist on Windows; the 0600 check cannot be enforced there (see docs/LIMITATIONS.md)")
 def test_keygen_writes_0600_and_refuses_overwrite(tmp_path):
     key = str(tmp_path / "k.hex")
     assert _cli("ledger", "keygen", "--out", key).exit_code == 0

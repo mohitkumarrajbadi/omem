@@ -59,3 +59,11 @@ See [`omem-cloud/PRODUCTION_READINESS.md`](../../omem-cloud/PRODUCTION_READINESS
 - Durable audit no longer stores recall query text (it stores `query_len`, and a per-tenant
   HMAC tag only when `OMEM_TENANT_HMAC_KEY` is set). In-memory trace events still carry the
   first 80 characters of a recall query for the lifetime of the process.
+
+## Ledger on Windows
+
+- The tamper-evident ledger is tested on Linux and macOS. On Windows, POSIX file modes do not exist, so
+  the 0600 signing-key-file check cannot be enforced (the key loader refuses files whose mode is group/
+  world accessible, which Windows reports for every file: signing with a key file is effectively
+  unsupported there). Under heavy multi-process contention the writer can exhaust its chain-conflict
+  retries and raise `LedgerError` (fail closed; the chain is not forked). Two tests are skipped on Windows for these reasons.
