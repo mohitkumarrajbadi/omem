@@ -59,6 +59,7 @@ def load_run_readonly(db_path: str, run_id: str) -> Dict[str, Any]:
                         payload_hash=d.get("payload_hash"), prev_hash=d.get("prev_hash"),
                         event_hash=d.get("event_hash"), signer_id=d.get("signer_id"),
                         key_id=d.get("key_id"), signature=d.get("signature"),
+                        event_class=d.get("event_class"),
                     )
                 )
         if _table_cols(conn, "ledger_meta"):

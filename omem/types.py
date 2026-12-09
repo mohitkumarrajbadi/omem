@@ -598,9 +598,37 @@ RUN_STATUSES = frozenset({
 })
 
 
-def is_valid_run_event_type(event_type: str) -> bool:
-    """True for core types or safe ``custom.<name>`` extensions."""
+# Core types only OMem itself may write (lifecycle, seal, approvals). Public record_event refuses
+# them, so a caller cannot forge a lifecycle/seal/approval event. ``actor`` stays free text.
+FIRST_PARTY_ONLY_CORE_TYPES = frozenset({
+    "run_started", "run_resumed", "run_crashed", "run_completed", "run_sealed",
+    "checkpoint", "fork_created", "approval_requested", "approval_granted",
+})
+
+
+def is_first_party_only(event_type: str) -> bool:
+    return event_type in FIRST_PARTY_ONLY_CORE_TYPES or event_type.startswith(("approval_", "run_"))
+
+
+# Reserved first-party families, written only by OMem itself (never by public APIs).
+# ``audit.*`` / ``prov.*`` are evidence class; ``trace.*`` is telemetry class.
+FIRST_PARTY_FAMILIES = {"audit": "evidence", "prov": "evidence", "trace": "telemetry"}
+
+
+def first_party_family(event_type: str):
+    """Return the family (``audit``/``prov``/``trace``) of a reserved type, else None."""
+    fam, sep, name = event_type.partition(".")
+    if sep and fam in FIRST_PARTY_FAMILIES and name and name.replace("_", "").replace("-", "").isalnum():
+        return fam
+    return None
+
+
+def is_valid_run_event_type(event_type: str, first_party: bool = False) -> bool:
+    """True for core types, safe ``custom.<name>`` extensions, and (only when
+    ``first_party`` is set by OMem internals) the reserved ``audit.``/``prov.``/``trace.`` families."""
     if event_type in RUN_EVENT_TYPES:
+        return True
+    if first_party and first_party_family(event_type):
         return True
     if event_type.startswith("custom.") and len(event_type) > 7:
         rest = event_type[7:]
@@ -704,6 +732,7 @@ class RunEvent:
     signer_id: Optional[str] = None
     key_id: Optional[str] = None
     signature: Optional[str] = None
+    event_class: Optional[str] = None  # 'evidence' | 'telemetry' (mandatory for schema_version >= 2)
 
     def to_dict(self) -> Dict[str, Any]:
         d = self._base_dict()
@@ -715,6 +744,7 @@ class RunEvent:
                 signer_id=self.signer_id,
                 key_id=self.key_id,
                 signature=self.signature,
+                event_class=self.event_class,
             )
         return d
 
@@ -755,6 +785,7 @@ class RunEvent:
             signer_id=d.get("signer_id"),
             key_id=d.get("key_id"),
             signature=d.get("signature"),
+            event_class=d.get("event_class"),
         )
 
 

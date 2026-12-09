@@ -101,7 +101,9 @@ class Ed25519Signer:
 
 
 def _head_msg(run_id: str, seq: int, event_hash: str) -> bytes:
-    return HEAD_DOMAIN + ("%s\x00%d\x00%s" % (run_id, seq, event_hash)).encode("utf-8")
+    from .jcs import canonicalize
+
+    return HEAD_DOMAIN + canonicalize({"run_id": run_id, "seq": seq, "event_hash": event_hash}).encode("utf-8")
 
 
 def _verify(pub_raw: bytes, sig_hex: str, msg: bytes) -> bool:
@@ -120,4 +122,8 @@ def verify_event_signature(pub_raw: bytes, event_hash: str, sig_hex: str) -> boo
 
 
 def verify_head_signature(pub_raw: bytes, run_id: str, seq: int, event_hash: str, sig_hex: str) -> bool:
-    return _verify(pub_raw, sig_hex, _head_msg(run_id, seq, event_hash))
+    try:
+        msg = _head_msg(run_id, seq, event_hash)
+    except Exception:  # un-canonicalizable run_id (e.g. lone surrogate): cannot be a valid head
+        return False
+    return _verify(pub_raw, sig_hex, msg)

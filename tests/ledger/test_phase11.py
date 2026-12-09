@@ -11,7 +11,7 @@ from omem.agent_state import AgentState
 from omem.cli.app import cli
 from omem.ledger.chain import LedgerConfig, LedgerError
 from omem.ledger.sign import Ed25519Signer
-from omem.ledger.verify import VALID_SEALED, VALID_UNSEALED
+from omem.ledger.verify import VALID_ANCHORED, VALID_UNSEALED
 from omem.state import RunEventError, RunOS
 from omem.state.run_store import SQLiteRunStore
 
@@ -36,7 +36,7 @@ def test_auto_seal_on_complete_and_fail(tmp_path, signer, terminal):
     runos.record_event(rid, "tool_call", {"a": 1})
     runos.complete_run(rid) if terminal == "complete" else runos.fail_run(rid, "boom")
     res = verify(path, rid, pubkey=signer.public_raw)
-    assert res.state == VALID_SEALED and res.anchor == "seal"
+    assert res.state == VALID_ANCHORED and res.anchor == "seal"
     evs = runos.list_events(rid)
     assert evs[-1].type == "run_sealed" and evs[-2].type in ("run_completed", "observation")
     with pytest.raises(RunEventError):
@@ -64,7 +64,7 @@ def test_seal_is_idempotent(tmp_path, signer):
     a = runos.seal_run(rid)
     b = runos.seal_run(rid)
     assert a.event_id == b.event_id and len(runos.list_events(rid)) == 2
-    assert verify(path, rid, pubkey=signer.public_raw).state == VALID_SEALED
+    assert verify(path, rid, pubkey=signer.public_raw).state == VALID_ANCHORED
 
 
 def test_seal_failure_is_not_silent(tmp_path, signer, monkeypatch):
@@ -121,7 +121,7 @@ def test_head_export_and_witness_roundtrip(tmp_path, signer):
     assert json.load(open(out))["tip"] == doc["tip"]
     # the witness holds tip.event_hash; truncating the run is then caught
     tip = doc["tip"]["event_hash"]
-    assert _cli("verify", rid, "--db", path, "--expect-head", tip, "--require-sealed").exit_code == 0
+    assert _cli("verify", rid, "--db", path, "--expect-head", tip, "--require-anchored").exit_code == 0
     sql(path, "DELETE FROM run_events WHERE run_id=? AND sequence > 3", (rid,))
     r = _cli("verify", rid, "--db", path, "--expect-head", tip)
     assert r.exit_code == 1 and "BROKEN" in r.output
@@ -196,5 +196,5 @@ def test_fork_from_sealed_parent_works_and_parent_stays_sealed(tmp_path, signer)
     chk = runos.checkpoint_run(active.run_id)
     runos.complete_run(active.run_id)  # auto-seals the parent
     child = runos.fork_run(active.run_id, checkpoint_id=chk, label="alt")
-    assert verify(path, active.run_id, pubkey=signer.public_raw).state == VALID_SEALED
+    assert verify(path, active.run_id, pubkey=signer.public_raw).state == VALID_ANCHORED
     assert verify(path, child.run_id, pubkey=signer.public_raw).state == VALID_UNSEALED

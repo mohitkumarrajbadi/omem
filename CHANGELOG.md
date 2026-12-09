@@ -43,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tamper-evident run ledger (opt-in)** — set `OMEM_LEDGER=1` to write
   hash-chained (SHA-256, RFC 8785) run events, optionally Ed25519-signed via the
   `secure` extra (`OMEM_LEDGER_KEY_FILE`, must be mode 0600). New `omem verify`
-  (read-only; `VALID_SEALED` / `VALID_UNSEALED` / `BROKEN` / `UNCHAINED`),
+  (read-only; `VALID_ANCHORED` / `VALID_UNSEALED` / `BROKEN` / `UNCHAINED`),
   `omem ledger keygen`, `omem run seal`. Format: `docs/spec/EVENT_FORMAT.md`.
   v2 payloads are strict (no non-JSON values, ints above 2^53, or `payload_ref`
   without `payload_hash`). **The default will flip to on after Phase 2; this

@@ -96,6 +96,7 @@ _LEDGER_COLUMNS = (
     ("signer_id", "TEXT"),
     ("key_id", "TEXT"),
     ("signature", "TEXT"),
+    ("event_class", "TEXT"),
 )
 
 
@@ -462,8 +463,8 @@ class SQLiteRunStore(RunStore):
                        event_id, run_id, sequence, type, actor, timestamp,
                        causation_id, correlation_id, idempotency_key,
                        payload_json, payload_ref, schema_version,
-                       payload_hash, prev_hash, event_hash, signer_id, key_id, signature
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+                       payload_hash, prev_hash, event_hash, signer_id, key_id, signature, event_class
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 
     @staticmethod
     def _insert_params(event: RunEvent) -> tuple:
@@ -490,6 +491,7 @@ class SQLiteRunStore(RunStore):
             event.signer_id,
             event.key_id,
             event.signature,
+            event.event_class,
         )
 
     def _idem_hit(self, event: RunEvent, existing: RunEvent) -> RunEvent:
@@ -665,6 +667,7 @@ class SQLiteRunStore(RunStore):
             signer_id=d.get("signer_id"),
             key_id=d.get("key_id"),
             signature=d.get("signature"),
+            event_class=d.get("event_class"),
         )
 
     def close(self) -> None:

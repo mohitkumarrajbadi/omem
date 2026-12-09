@@ -35,6 +35,7 @@ from ..types import (
     Run,
     RunEvent,
     StatePayload,
+    is_first_party_only,
     is_valid_run_event_type,
 )
 from .exceptions import (
@@ -177,6 +178,13 @@ class ActiveRun:
         )
 
 
+def _event_class_for(event_type: str) -> str:
+    from ..types import FIRST_PARTY_FAMILIES, first_party_family
+
+    fam = first_party_family(event_type)
+    return FIRST_PARTY_FAMILIES[fam] if fam else "evidence"
+
+
 class RunOS:
     """Run lifecycle manager — dual-writes events + StatePayload via StateOS."""
 
@@ -253,6 +261,7 @@ class RunOS:
             {"goal": goal, "agent_id": agent_id, "label": label},
             actor="system",
             correlation_id=correlation_id,
+            first_party=True,
         )
         return ActiveRun(self, self.get_run(run.run_id))
 
@@ -318,6 +327,7 @@ class RunOS:
                         "lease_until": prev_until,
                     },
                     actor="system",
+                    first_party=True,
                 )
 
         # Restore live cursor from latest checkpoint when available
@@ -364,6 +374,7 @@ class RunOS:
                 "needs_reconcile": run.needs_reconcile,
             },
             actor="system",
+            first_party=True,
         )
         return ActiveRun(self, self.get_run(run_id))
 
@@ -417,6 +428,7 @@ class RunOS:
                 payload=payload,
                 payload_ref=payload_ref,
                 schema_version=SCHEMA_V2,
+                event_class=_event_class_for(event_type),
                 payload_hash=payload_hash,
                 prev_hash=prev,
                 signer_id=signer.signer_id if signer else None,
@@ -472,7 +484,7 @@ class RunOS:
             if tail and tail[0].type == "run_sealed":
                 return tail[0]  # idempotent
             ev = self.record_event(
-                run_id, "run_sealed", {"final_seq": head[0]}, actor="system"
+                run_id, "run_sealed", {"final_seq": head[0]}, actor="system", first_party=True
             )
             self._maybe_save_head(ev, force=True)
             return ev
@@ -507,9 +519,12 @@ class RunOS:
         idempotency_key: Optional[str] = None,
         payload_ref: Optional[str] = None,
         payload_hash: Optional[str] = None,
+        first_party: bool = False,
     ) -> RunEvent:
-        if not is_valid_run_event_type(event_type):
+        if not is_valid_run_event_type(event_type, first_party=first_party):
             raise RunEventError(f"Invalid event type: {event_type!r}")
+        if not first_party and is_first_party_only(event_type):
+            raise RunEventError(f"Event type {event_type!r} is reserved for OMem internals")
 
         with self._lock:
             run = self.get_run(run_id)
@@ -600,6 +615,7 @@ class RunOS:
             "checkpoint",
             {"checkpoint_id": chk_id},
             actor="system",
+            first_party=True,
         )
         run = self.get_run(run_id)
         run.last_checkpoint_id = chk_id
@@ -625,7 +641,7 @@ class RunOS:
         self, run_id: str, payload: Optional[Dict[str, Any]] = None
     ) -> Run:
         self.record_event(
-            run_id, "run_completed", payload or {}, actor="system"
+            run_id, "run_completed", payload or {}, actor="system", first_party=True
         )
         run = self.get_run(run_id)
         run.status = "done"
@@ -662,7 +678,7 @@ class RunOS:
 
     def declare_crash(self, run_id: str, reason: str = "") -> Run:
         self.record_event(
-            run_id, "run_crashed", {"reason": reason, "kind": "declared"}, actor="system"
+            run_id, "run_crashed", {"reason": reason, "kind": "declared"}, actor="system", first_party=True
         )
         run = self.get_run(run_id)
         run.status = "crashed"
@@ -791,6 +807,7 @@ class RunOS:
                 "label": label,
             },
             actor="system",
+            first_party=True,
         )
         # A sealed (terminal) parent accepts no further events; the child's
         # ``fork_created`` already records the lineage, so skip the parent-side note.

@@ -13,7 +13,7 @@ from .chain import (
     genesis_hash,
 )
 
-VALID_SEALED = "VALID_SEALED"
+VALID_ANCHORED = "VALID_ANCHORED"  # anchor = "seal" | "expected_head"
 VALID_UNSEALED = "VALID_UNSEALED"
 BROKEN = "BROKEN"
 UNCHAINED = "UNCHAINED"  # no v2 events at all: nothing to verify
@@ -39,7 +39,7 @@ class VerifyResult:
 
     @property
     def ok(self) -> bool:
-        return self.state in (VALID_SEALED, VALID_UNSEALED)
+        return self.state in (VALID_ANCHORED, VALID_UNSEALED)
 
 
 def verify_run(
@@ -51,6 +51,7 @@ def verify_run(
     pubkey: Optional[bytes] = None,
     expect_head: Optional[str] = None,
     heads: Optional[Sequence[Dict[str, Any]]] = None,
+    ledger_meta: Optional[Dict[str, Any]] = None,
 ) -> VerifyResult:
     res = VerifyResult(state=BROKEN, run_id=run_id, events=len(events))
 
@@ -58,7 +59,11 @@ def verify_run(
         res.errors.append({"seq": seq, "code": code, "msg": msg})
 
     evs = list(events)
+    chain_evidence = bool(ledger_meta) or bool(heads)  # ledger metadata/heads prove a chain existed
     if not evs:
+        if chain_evidence:
+            fail(0, "CHAIN_ERASED", "ledger metadata or heads exist but no events remain")
+            return res
         res.state = UNCHAINED
         res.warnings.append("run has no events")
         return res
@@ -75,7 +80,15 @@ def verify_run(
     while v1 < len(evs) and evs[v1].schema_version < SCHEMA_V2:
         v1 += 1
     res.v1_prefix = v1
+    for e in evs[:v1]:
+        if any(getattr(e, a, None) for a in ("prev_hash", "event_hash", "signature", "payload_hash", "signer_id", "key_id", "event_class")):
+            fail(e.sequence, "V1_WITH_CHAIN_FIELDS", "event labelled v1 carries chain fields: relabelled or downgraded")
+    if res.errors:
+        return res
     if v1 == len(evs):
+        if chain_evidence:
+            fail(0, "CHAIN_ERASED", "ledger metadata or heads exist but no v2 events remain")
+            return res
         res.state = UNCHAINED
         res.warnings.append("legacy (v1) events carry no hashes: nothing to verify")
         return res
@@ -175,7 +188,7 @@ def verify_run(
     elif last.type == "run_sealed":
         res.warnings.append("run_sealed present but not signature-verified (no --pubkey or unsigned): treated as unsealed")
 
-    res.state = VALID_SEALED if res.anchor else VALID_UNSEALED
+    res.state = VALID_ANCHORED if res.anchor else VALID_UNSEALED
     if res.state == VALID_UNSEALED:
         res.warnings.append("tail truncation is undetectable without a verified seal or --expect-head")
     return res

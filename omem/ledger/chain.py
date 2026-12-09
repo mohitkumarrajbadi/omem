@@ -20,6 +20,7 @@ LEGACY_DOMAIN = b"omem.legacy.v1\x00"
 PAYLOAD_DOMAIN = b"omem.payload.v2\x00"
 
 SCHEMA_V2 = 2
+EVENT_CLASSES = ("evidence", "telemetry")
 
 
 class LedgerError(Exception):
@@ -51,9 +52,17 @@ def genesis_hash(org_id: str, namespace: str, run_id: str) -> str:
     )
 
 
-def payload_content_hash(content: bytes) -> str:
-    """Convenience: hash of external content referenced by ``payload_ref``."""
-    return sha256_hex(PAYLOAD_DOMAIN + content)
+def payload_content_tag(tenant_key: bytes, content: bytes) -> str:
+    """Tenant-keyed commitment to content referenced by ``payload_ref``.
+
+    HMAC-SHA256(tenant_key, "omem.payload.v2\\0" || content). An UNKEYED hash of guessable
+    content is a fingerprint (anyone can confirm a guess), so none is provided.
+    """
+    import hmac
+
+    if len(tenant_key) < 16:
+        raise LedgerError("tenant key must be at least 16 bytes")
+    return hmac.new(tenant_key, PAYLOAD_DOMAIN + content, hashlib.sha256).hexdigest()
 
 
 def legacy_digest(event: Any) -> str:
@@ -91,6 +100,7 @@ def hashable_view(ev: Any) -> Dict[str, Any]:
         "payload": ev.payload,
         "payload_ref": ev.payload_ref,
         "payload_hash": ev.payload_hash,
+        "class": ev.event_class,
         "prev_hash": ev.prev_hash,
         "signer_id": ev.signer_id,
         "key_id": ev.key_id,
@@ -103,6 +113,15 @@ def compute_event_hash(ev: Any) -> str:
 
 def checked_event_hash(ev: Any) -> str:
     """Hash *ev*, raising LedgerError if it cannot be hashed reproducibly (v2 is strict)."""
+    if ev.event_class not in EVENT_CLASSES:
+        raise LedgerError("event class must be one of %s, got %r" % (EVENT_CLASSES, ev.event_class))
+    from ..types import FIRST_PARTY_FAMILIES, first_party_family
+
+    fam = first_party_family(ev.type)
+    if fam and ev.event_class != FIRST_PARTY_FAMILIES[fam]:
+        raise LedgerError("%s.* events must have class %r" % (fam, FIRST_PARTY_FAMILIES[fam]))
+    if not fam and ev.event_class != "evidence":
+        raise LedgerError("only trace.* events may be telemetry class")
     if ev.payload_ref and not ev.payload_hash:
         raise LedgerError("payload_ref requires payload_hash (commit to the referenced content)")
     try:

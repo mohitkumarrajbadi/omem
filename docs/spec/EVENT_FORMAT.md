@@ -1,6 +1,6 @@
 # OMem run-event format v2 (tamper-evident ledger)
 
-Status: **draft, implemented in `omem/ledger/`**. Passes local tests only; not independently reviewed.
+Status: **v2 FROZEN (2026-12-09)**: any change to the hashed view, domain strings, message formats or vectors requires a new format version (v3). Implemented in `omem/ledger/`. One independent attack review (two rounds) found issues that were fixed and re-confirmed; this is NOT an audit or a certification. Vectors in section 8 were also checked with an independent script using only this text, `hashlib` and `cryptography`.
 Normative words: MUST / SHOULD as in RFC 2119.
 
 **Enabling:** the ledger is opt-in. Set `OMEM_LEDGER=1` (and optionally `OMEM_LEDGER_KEY_FILE`, mode 0600).
@@ -20,13 +20,15 @@ All hashed JSON is canonicalized with **RFC 8785 (JCS)**, UTF-8 encoded.
 
 ```
 view = { v:2, event_id, run_id, sequence, type, actor, ts_us, causation_id, correlation_id,
-         idempotency_key, payload, payload_ref, payload_hash, prev_hash, signer_id, key_id }
+         idempotency_key, payload, payload_ref, payload_hash, prev_hash, signer_id, key_id, class }
 event_hash = hex( SHA-256( "omem.event.v2\0" || JCS(view) ) )
 ```
 
 `ts_us` = integer microseconds (`round(timestamp * 1e6)`). `event_hash` and `signature` are not part of `view`.
-`payload_ref`, if set, MUST be accompanied by `payload_hash`, a commitment to the referenced content
-(`SHA-256("omem.payload.v2\0" || content)` is the recommended form).
+`payload_ref`, if set, MUST be accompanied by `payload_hash`, a commitment to the referenced content.
+The commitment MUST be **tenant-keyed**: `HMAC-SHA256(tenant_key, "omem.payload.v2\0" || content)`.
+An unkeyed hash of guessable content is a fingerprint (anyone can confirm a guess) and is NOT recommended.
+The verifier cannot check the commitment without the tenant key and does not fetch referenced content.
 
 ## 3. Chain
 
@@ -55,7 +57,7 @@ next to the log proves only internal consistency: anyone who can rewrite the log
 ## 5. Heads, seals, and what verification reports
 
 * **Head** `{run_id, seq, event_hash, key_id, signature, ts}`; `signature` is Ed25519 over
-  `"omem.head.v2\0" || run_id \0 seq \0 event_hash`. The reference writer saves a head every 100 events or
+  `"omem.head.v2\0" || JCS({"event_hash":..., "run_id":..., "seq":...})` (JCS, not delimiter-joined, so no run_id can alias another field split). The reference writer saves a head every 100 events or
   60 s, whichever first (checked at append time, no background thread), and at seal.
   Heads are small, self-describing records intended to be copied to an **external witness**
   (e.g. omem-cloud). Heads in the same database only catch partial attacks.
@@ -65,12 +67,12 @@ next to the log proves only internal consistency: anyone who can rewrite the log
 
 | state | meaning |
 |---|---|
-| `VALID_SEALED` | chain valid AND (final event is a `run_sealed` whose signature verifies under the supplied pubkey, OR the final `event_hash` equals `--expect-head`) |
+| `VALID_ANCHORED` | chain valid AND the tail is anchored: `anchor=seal` (final event is a `run_sealed` whose signature verifies under the supplied pubkey) OR `anchor=expected_head` (final `event_hash` equals `--expect-head`) |
 | `VALID_UNSEALED` | chain valid, but **tail truncation is undetectable** (e.g. crashed run, or no pubkey / no witness) |
-| `BROKEN` | any hash, link, sequence, signature, head or downgrade failure |
+| `BROKEN` | any hash, link, sequence, signature, head or downgrade failure; also `CHAIN_ERASED` (ledger metadata or heads exist but no v2 events remain) and `V1_WITH_CHAIN_FIELDS` (a row labelled v1 carries hash/signature/class fields) |
 | `UNCHAINED` | only legacy v1 events: nothing was verified |
 
-`--require-sealed` makes anything but `VALID_SEALED` exit 1. `UNCHAINED` and `BROKEN` always exit 1.
+`--require-anchored` (alias `--require-sealed`) makes anything but `VALID_ANCHORED` exit 1. `UNCHAINED` and `BROKEN` always exit 1.
 
 ## 6. v1 -> v2 bridge
 
@@ -100,6 +102,26 @@ What a passing `omem verify` does **not** establish:
 10. **Auto-seal** (on `complete_run` / `fail_run`, when the ledger is on) makes a run terminal: later events, including `resume_run` on a failed run, are refused. Disable with `OMEM_LEDGER_AUTOSEAL=0`.
 11. **Scope:** only the SQLite and in-memory stores are implemented and tested. Other stores must pass `tests/conformance`. Not independently audited; passes local tests only.
 12. **Read-only verification** uses SQLite `mode=ro` (or `immutable=1` when no `-wal` exists). With a live WAL SQLite may maintain the `-shm` index file; the main database and WAL are not modified. `immutable=1` must not be used against a database that is being written concurrently.
+13. **Benign crash vs erasure:** ledger metadata is created just before a run's first event (separate transactions). A crash in that window leaves metadata with zero events, which `verify` reports as `BROKEN` (`CHAIN_ERASED`); it cannot be told apart from deletion of every event. Fail-closed by design.
+14. **Total erasure is invisible without a witness:** if an attacker removes a run's events, `ledger_meta` AND all heads, `verify` reports `UNCHAINED` (exit 1, nothing to anchor). Only an external witness (heads/`--expect-head` held elsewhere) detects this.
+
+## 7b. First-party-only types and `actor`
+
+Event types `run_started`, `run_resumed`, `run_crashed`, `run_completed`, `run_sealed`, `checkpoint`,
+`fork_created`, `approval_requested`, `approval_granted` (and any `run_*` / `approval_*`) are written only by
+OMem internals (`first_party`); the public append path refuses them so a caller cannot forge lifecycle,
+seal or approval events. `actor` is unauthenticated free text: it is inside the hash but nothing proves who
+set it. Only `signer_id`/`key_id` + a verified signature attribute an event, and only to the key holder.
+Whether a resume is modelled as a *fork from the sealed head* (instead of appending to a sealed run) is
+an open design question (see `PIVOT_STATE.md`).
+
+## 7a. Event class (mandatory in v2)
+
+Every v2 event carries `class` inside the hashed view: `"evidence"` or `"telemetry"`. A missing or other
+value is rejected by the writer and reported BROKEN by the verifier. Reserved first-party type families
+`audit.*` and `prov.*` MUST be `evidence`; `trace.*` MUST be `telemetry`; every other type
+(core types and `custom.*`) MUST be `evidence`. Reserved families are writable only by OMem internals,
+never through public APIs. Evidence is never sampled; telemetry is lower assurance and may be sampled.
 
 ## 8. Test vectors
 
@@ -115,17 +137,17 @@ Event 1 (`run_started`, actor `system`, timestamp 1700000000.5, payload `{"goal"
 `event_id=evt_1`, `signer_id=key:d99a2c5043748891`):
 
 ```
-JCS(view) = {"actor":"system","causation_id":null,"correlation_id":null,"event_id":"evt_1","idempotency_key":null,"key_id":"d99a2c5043748891","payload":{"goal":"x","n":1.5,"u":"é"},"payload_hash":null,"payload_ref":null,"prev_hash":"ba822c8f0ae60001c8495c42c5c739ccf555605926376c752b6f7c67069c9474","run_id":"run_vec","sequence":1,"signer_id":"key:d99a2c5043748891","ts_us":1700000000500000,"type":"run_started","v":2}
-event_hash  = d06770e9eed4edcb588232de2fae7e746b0f46822e58d4b1798334cb153a3bda
-signature   = 0336902c8c315df76e83c711d07dedbf02353ce7ed3752eb3fbcf94924181cf812ef566af24a63e5f85b90009db097d7cbb09afa2bfa22209daff2059f481b07
+JCS(view) = {"actor":"system","causation_id":null,"class":"evidence","correlation_id":null,"event_id":"evt_1","idempotency_key":null,"key_id":"d99a2c5043748891","payload":{"goal":"x","n":1.5,"u":"é"},"payload_hash":null,"payload_ref":null,"prev_hash":"ba822c8f0ae60001c8495c42c5c739ccf555605926376c752b6f7c67069c9474","run_id":"run_vec","sequence":1,"signer_id":"key:d99a2c5043748891","ts_us":1700000000500000,"type":"run_started","v":2}
+event_hash  = 0e4eb2b9ef619443777aacf5a661243f33b16a72f6dd9a7403b52b56f4c43495
+signature   = 1755cc8a313d9c5eedfb80d8c889e6eed9cb3b81e27865c80afa94c996eb170e68e3641c2f49dbcece50387255cb200efa991bc4d297e023a50db763e4ce410b
 ```
 
 Event 2 (`run_sealed`, actor `system`, timestamp 1700000001.0, payload `{"final_seq":1}`, `event_id=evt_2`):
 
 ```
-event_hash  = 7b542530033d0968d7d201dcca2ce1bffd18185b3d40a71f16dd2b9a0d5a12c3
-signature   = e7e89efc588a36f26b9debac6fac82cb92c4942fe40702f560145b472e6abf0a12bdb710e05be9114912efc93aa83017f271eb07722063480666830249f77103
-head(run_vec, 2) signature = bda8b27bd8d311e7816ce75038272b4f0cdd7bfeef4d71555dcd524eb8a9e2d0c687c3bb6e6e8e7081770a4bf5dd106977d55236017ad51c765297fad090d708
+event_hash  = 9621ad16ab8fee5c0fe3ad3ce2442bf392b6d18466939569a4a94a10a6dd862c
+signature   = 045cccf362c49542a0717a7b4dcdd8bb287e090964e6033571e9369847ba705f8b38cee25ca7de7cec8805a9f12dad94149bae870591e1166294d9294d885d03
+head(run_vec, 2) signature = befde605392671ad0aa9be256e7053db0da59c268b5dbe4ddfd9334cbb963793e90eac1679be058db7b391c04807e25c32d877e75a55c096984171aa633dd907
 ```
 
 RFC 8785 number vectors are in `tests/ledger/test_jcs.py`.
