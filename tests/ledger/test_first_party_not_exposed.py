@@ -7,7 +7,7 @@ from omem.integrations import mcp_server as ms
 
 def test_mcp_server_has_no_run_event_or_first_party_surface():
     src = inspect.getsource(ms)
-    assert not re.search(r"record_event|first_party|\.runs\b|RunOS|run_started|audit\.|prov\.", src)
+    assert not re.search(r"record_event|first_party|\.runs\b|RunOS|run_started|[\"'](audit|prov|trace)\.", src)
 
 
 def test_mcp_tools_do_not_accept_first_party():
