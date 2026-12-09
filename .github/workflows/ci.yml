@@ -20,7 +20,13 @@ jobs:
       matrix:
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
         os: [ubuntu-latest]
+        exclude:
+          # ubuntu-latest is now 26.04, which has no Python 3.9 build for setup-python
+          - os: ubuntu-latest
+            python-version: "3.9"
         include:
+          - os: ubuntu-24.04
+            python-version: "3.9"
           # Also smoke-test on macOS and Windows with the latest Python
           - os: macos-latest
             python-version: "3.12"
