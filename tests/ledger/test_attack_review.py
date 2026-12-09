@@ -119,3 +119,13 @@ def test_state_renamed_to_valid_anchored(make_run, signer):
     import omem.ledger.verify as v
 
     assert not hasattr(v, "VALID_SEALED")
+
+
+def test_documented_erasure_edges(make_run):
+    """Spec limits 13/14: meta kept + no events = BROKEN; everything erased = UNCHAINED (needs a witness)."""
+    _, rid, path = make_run(n=2)
+    sql(path, "DELETE FROM run_events WHERE run_id=?", (rid,))
+    assert verify(path, rid).state == BROKEN
+    for t in ("ledger_meta", "run_heads"):
+        sql(path, "DELETE FROM %s WHERE run_id=?" % t, (rid,))
+    assert verify(path, rid).state == "UNCHAINED"

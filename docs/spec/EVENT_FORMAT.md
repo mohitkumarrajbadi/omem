@@ -1,6 +1,6 @@
 # OMem run-event format v2 (tamper-evident ledger)
 
-Status: **draft, implemented in `omem/ledger/`**. Passes local tests only; not independently reviewed.
+Status: **v2 FROZEN (2026-12-09)**: any change to the hashed view, domain strings, message formats or vectors requires a new format version (v3). Implemented in `omem/ledger/`. One independent attack review (two rounds) found issues that were fixed and re-confirmed; this is NOT an audit or a certification. Vectors in section 8 were also checked with an independent script using only this text, `hashlib` and `cryptography`.
 Normative words: MUST / SHOULD as in RFC 2119.
 
 **Enabling:** the ledger is opt-in. Set `OMEM_LEDGER=1` (and optionally `OMEM_LEDGER_KEY_FILE`, mode 0600).
@@ -102,6 +102,8 @@ What a passing `omem verify` does **not** establish:
 10. **Auto-seal** (on `complete_run` / `fail_run`, when the ledger is on) makes a run terminal: later events, including `resume_run` on a failed run, are refused. Disable with `OMEM_LEDGER_AUTOSEAL=0`.
 11. **Scope:** only the SQLite and in-memory stores are implemented and tested. Other stores must pass `tests/conformance`. Not independently audited; passes local tests only.
 12. **Read-only verification** uses SQLite `mode=ro` (or `immutable=1` when no `-wal` exists). With a live WAL SQLite may maintain the `-shm` index file; the main database and WAL are not modified. `immutable=1` must not be used against a database that is being written concurrently.
+13. **Benign crash vs erasure:** ledger metadata is created just before a run's first event (separate transactions). A crash in that window leaves metadata with zero events, which `verify` reports as `BROKEN` (`CHAIN_ERASED`); it cannot be told apart from deletion of every event. Fail-closed by design.
+14. **Total erasure is invisible without a witness:** if an attacker removes a run's events, `ledger_meta` AND all heads, `verify` reports `UNCHAINED` (exit 1, nothing to anchor). Only an external witness (heads/`--expect-head` held elsewhere) detects this.
 
 ## 7b. First-party-only types and `actor`
 
