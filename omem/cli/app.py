@@ -1724,15 +1724,15 @@ def ledger_keygen(out: str):
 @click.option("--pubkey", default=None, help="Ed25519 public key (hex or file), obtained out of band.")
 @click.option("--org", default=None, help="Org id for the genesis hash (default: stored with the run).")
 @click.option("--expect-head", default=None, help="Event hash held by a witness; must be present.")
-@click.option("--require-sealed", is_flag=True, help="Exit 1 unless the result is VALID_SEALED.")
+@click.option("--require-anchored", "--require-sealed", "require_sealed", is_flag=True, help="Exit 1 unless the result is VALID_ANCHORED (anchor = seal or expected head). --require-sealed is a deprecated alias.")
 @click.option("--json", "as_json", is_flag=True)
 @click.pass_context
 def verify_cmd(ctx, run_id, db_path, pubkey, org, expect_head, require_sealed, as_json):
-    """Verify a run's hash chain. Exit 0 = valid (and sealed if --require-sealed)."""
+    """Verify a run's hash chain. Exit 0 = valid (and anchored if --require-anchored)."""
     from ..ledger.chain import LedgerError
     from ..ledger.readonly import load_run_readonly
     from ..ledger.sign import parse_pubkey
-    from ..ledger.verify import UNCHAINED, VALID_SEALED, verify_run
+    from ..ledger.verify import UNCHAINED, VALID_ANCHORED, verify_run
 
     db = db_path or (ctx.obj or {}).get("db_path") or os.path.expanduser("~/.omem/brain.db")
     try:
@@ -1741,7 +1741,7 @@ def verify_cmd(ctx, run_id, db_path, pubkey, org, expect_head, require_sealed, a
         raise click.ClickException(f"database not found: {db}")
     except Exception as exc:
         raise click.ClickException(f"cannot read {db} read-only: {exc}")
-    if not loaded["run_found"] and not loaded["events"]:
+    if not loaded["run_found"] and not loaded["events"] and not loaded["meta"] and not loaded["heads"]:
         raise click.ClickException(f"run not found: {run_id}")
     meta = loaded["meta"]
     try:
@@ -1756,6 +1756,7 @@ def verify_cmd(ctx, run_id, db_path, pubkey, org, expect_head, require_sealed, a
         pubkey=pk,
         expect_head=expect_head,
         heads=loaded["heads"],
+        ledger_meta=meta,
     )
     if as_json:
         click.echo(json.dumps(res.to_dict(), indent=2))
@@ -1765,7 +1766,7 @@ def verify_cmd(ctx, run_id, db_path, pubkey, org, expect_head, require_sealed, a
             click.echo(f"  ERROR seq={e['seq']} {e['code']}: {e['msg']}")
         for w in res.warnings:
             click.echo(f"  warn: {w}")
-    bad = (not res.ok) or res.state == UNCHAINED or (require_sealed and res.state != VALID_SEALED)
+    bad = (not res.ok) or res.state == UNCHAINED or (require_sealed and res.state != VALID_ANCHORED)
     ctx.exit(1 if bad else 0)
 
 

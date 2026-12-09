@@ -156,6 +156,7 @@ class OMemCheckpointSaver:
                     "thread_id": thread,
                 },
                 actor="system",
+                first_party=True,
             )
         except Exception:
             # With the tamper-evident ledger ON, a lost audit event must not be silent:

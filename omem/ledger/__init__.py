@@ -5,7 +5,7 @@ from .jcs import CanonicalizationError, canonicalize  # noqa: F401
 from .verify import (  # noqa: F401
     BROKEN,
     UNCHAINED,
-    VALID_SEALED,
+    VALID_ANCHORED,
     VALID_UNSEALED,
     VerifyResult,
     verify_run,

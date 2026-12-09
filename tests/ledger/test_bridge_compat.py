@@ -121,12 +121,12 @@ def test_cli_exit_codes(make_run, signer):
     pk = signer.public_hex
     r = _cli("verify", rid, "--db", path)
     assert r.exit_code == 0 and "VALID_UNSEALED" in r.output
-    # --require-sealed turns UNSEALED into a failure
-    assert _cli("verify", rid, "--db", path, "--require-sealed").exit_code == 1
+    # --require-anchored turns UNSEALED into a failure
+    assert _cli("verify", rid, "--db", path, "--require-anchored").exit_code == 1
     runos.seal_run(rid)
-    assert _cli("verify", rid, "--db", path, "--pubkey", pk, "--require-sealed").exit_code == 0
+    assert _cli("verify", rid, "--db", path, "--pubkey", pk, "--require-anchored").exit_code == 0
     # sealed but verifier has no pubkey -> not trusted
-    assert _cli("verify", rid, "--db", path, "--require-sealed").exit_code == 1
+    assert _cli("verify", rid, "--db", path, "--require-anchored").exit_code == 1
     j = json.loads(_cli("verify", rid, "--db", path, "--pubkey", pk, "--json").output)
     assert j["state"] == VALID_ANCHORED and j["anchor"] == "seal"
     sql(path, "UPDATE run_events SET actor='x' WHERE run_id=? AND sequence=2", (rid,))
@@ -153,7 +153,7 @@ def test_cli_keygen_and_env_signing(tmp_path, monkeypatch):
     a = os_.start_run("s")
     os_.record_event(a.run_id, "tool_call", {})
     os_.seal_run(a.run_id)
-    assert _cli("verify", a.run_id, "--db", path, "--pubkey", pub, "--require-sealed").exit_code == 0
+    assert _cli("verify", a.run_id, "--db", path, "--pubkey", pub, "--require-anchored").exit_code == 0
 
 
 # ---- concurrency & crash -------------------------------------------------------
@@ -187,7 +187,7 @@ def test_concurrent_processes_do_not_fork_chain_and_survive_kill(make_run):
     assert res.state == VALID_UNSEALED and res.events == 81, res.errors
     # resume after crash: chain continues cleanly
     os_ = RunOS(store=SQLiteRunStore(path), ledger=LedgerConfig(org_id=ORG))
-    os_.record_event(rid, "run_resumed", {}, actor="system")
+    os_.record_event(rid, "observation", {}, actor="system")
     res = verify(path, rid)
     assert res.state == VALID_UNSEALED and res.events == 82
 

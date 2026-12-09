@@ -598,6 +598,18 @@ RUN_STATUSES = frozenset({
 })
 
 
+# Core types only OMem itself may write (lifecycle, seal, approvals). Public record_event refuses
+# them, so a caller cannot forge a lifecycle/seal/approval event. ``actor`` stays free text.
+FIRST_PARTY_ONLY_CORE_TYPES = frozenset({
+    "run_started", "run_resumed", "run_crashed", "run_completed", "run_sealed",
+    "checkpoint", "fork_created", "approval_requested", "approval_granted",
+})
+
+
+def is_first_party_only(event_type: str) -> bool:
+    return event_type in FIRST_PARTY_ONLY_CORE_TYPES or event_type.startswith(("approval_", "run_"))
+
+
 # Reserved first-party families, written only by OMem itself (never by public APIs).
 # ``audit.*`` / ``prov.*`` are evidence class; ``trace.*`` is telemetry class.
 FIRST_PARTY_FAMILIES = {"audit": "evidence", "prov": "evidence", "trace": "telemetry"}

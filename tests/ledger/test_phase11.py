@@ -121,7 +121,7 @@ def test_head_export_and_witness_roundtrip(tmp_path, signer):
     assert json.load(open(out))["tip"] == doc["tip"]
     # the witness holds tip.event_hash; truncating the run is then caught
     tip = doc["tip"]["event_hash"]
-    assert _cli("verify", rid, "--db", path, "--expect-head", tip, "--require-sealed").exit_code == 0
+    assert _cli("verify", rid, "--db", path, "--expect-head", tip, "--require-anchored").exit_code == 0
     sql(path, "DELETE FROM run_events WHERE run_id=? AND sequence > 3", (rid,))
     r = _cli("verify", rid, "--db", path, "--expect-head", tip)
     assert r.exit_code == 1 and "BROKEN" in r.output

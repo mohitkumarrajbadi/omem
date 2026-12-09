@@ -57,7 +57,7 @@ next to the log proves only internal consistency: anyone who can rewrite the log
 ## 5. Heads, seals, and what verification reports
 
 * **Head** `{run_id, seq, event_hash, key_id, signature, ts}`; `signature` is Ed25519 over
-  `"omem.head.v2\0" || run_id \0 seq \0 event_hash`. The reference writer saves a head every 100 events or
+  `"omem.head.v2\0" || JCS({"event_hash":..., "run_id":..., "seq":...})` (JCS, not delimiter-joined, so no run_id can alias another field split). The reference writer saves a head every 100 events or
   60 s, whichever first (checked at append time, no background thread), and at seal.
   Heads are small, self-describing records intended to be copied to an **external witness**
   (e.g. omem-cloud). Heads in the same database only catch partial attacks.
@@ -67,12 +67,12 @@ next to the log proves only internal consistency: anyone who can rewrite the log
 
 | state | meaning |
 |---|---|
-| `VALID_SEALED` | chain valid AND (final event is a `run_sealed` whose signature verifies under the supplied pubkey, OR the final `event_hash` equals `--expect-head`) |
+| `VALID_ANCHORED` | chain valid AND the tail is anchored: `anchor=seal` (final event is a `run_sealed` whose signature verifies under the supplied pubkey) OR `anchor=expected_head` (final `event_hash` equals `--expect-head`) |
 | `VALID_UNSEALED` | chain valid, but **tail truncation is undetectable** (e.g. crashed run, or no pubkey / no witness) |
-| `BROKEN` | any hash, link, sequence, signature, head or downgrade failure |
+| `BROKEN` | any hash, link, sequence, signature, head or downgrade failure; also `CHAIN_ERASED` (ledger metadata or heads exist but no v2 events remain) and `V1_WITH_CHAIN_FIELDS` (a row labelled v1 carries hash/signature/class fields) |
 | `UNCHAINED` | only legacy v1 events: nothing was verified |
 
-`--require-sealed` makes anything but `VALID_SEALED` exit 1. `UNCHAINED` and `BROKEN` always exit 1.
+`--require-anchored` (alias `--require-sealed`) makes anything but `VALID_ANCHORED` exit 1. `UNCHAINED` and `BROKEN` always exit 1.
 
 ## 6. v1 -> v2 bridge
 
@@ -102,6 +102,16 @@ What a passing `omem verify` does **not** establish:
 10. **Auto-seal** (on `complete_run` / `fail_run`, when the ledger is on) makes a run terminal: later events, including `resume_run` on a failed run, are refused. Disable with `OMEM_LEDGER_AUTOSEAL=0`.
 11. **Scope:** only the SQLite and in-memory stores are implemented and tested. Other stores must pass `tests/conformance`. Not independently audited; passes local tests only.
 12. **Read-only verification** uses SQLite `mode=ro` (or `immutable=1` when no `-wal` exists). With a live WAL SQLite may maintain the `-shm` index file; the main database and WAL are not modified. `immutable=1` must not be used against a database that is being written concurrently.
+
+## 7b. First-party-only types and `actor`
+
+Event types `run_started`, `run_resumed`, `run_crashed`, `run_completed`, `run_sealed`, `checkpoint`,
+`fork_created`, `approval_requested`, `approval_granted` (and any `run_*` / `approval_*`) are written only by
+OMem internals (`first_party`); the public append path refuses them so a caller cannot forge lifecycle,
+seal or approval events. `actor` is unauthenticated free text: it is inside the hash but nothing proves who
+set it. Only `signer_id`/`key_id` + a verified signature attribute an event, and only to the key holder.
+Whether a resume is modelled as a *fork from the sealed head* (instead of appending to a sealed run) is
+an open design question (see `PIVOT_STATE.md`).
 
 ## 7a. Event class (mandatory in v2)
 
@@ -135,7 +145,7 @@ Event 2 (`run_sealed`, actor `system`, timestamp 1700000001.0, payload `{"final_
 ```
 event_hash  = 9621ad16ab8fee5c0fe3ad3ce2442bf392b6d18466939569a4a94a10a6dd862c
 signature   = 045cccf362c49542a0717a7b4dcdd8bb287e090964e6033571e9369847ba705f8b38cee25ca7de7cec8805a9f12dad94149bae870591e1166294d9294d885d03
-head(run_vec, 2) signature = 42dc7ce67f19c93cbe175b497064ac27f49bde9899acd4b9cb32730ad010f6a4676d40c8a45648ef01fc0adf93ade588321daa01f4d4dafd0f7e31c86c9aca02
+head(run_vec, 2) signature = befde605392671ad0aa9be256e7053db0da59c268b5dbe4ddfd9334cbb963793e90eac1679be058db7b391c04807e25c32d877e75a55c096984171aa633dd907
 ```
 
 RFC 8785 number vectors are in `tests/ledger/test_jcs.py`.

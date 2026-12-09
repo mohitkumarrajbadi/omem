@@ -40,7 +40,7 @@ def test_verify_is_byte_identical_on_v2_db(make_run, signer):
     runos.seal_run(rid)
     before = _snapshot(path)
     mtime = os.stat(path).st_mtime_ns
-    for args in ([], ["--json"], ["--pubkey", signer.public_hex, "--require-sealed"]):
+    for args in ([], ["--json"], ["--pubkey", signer.public_hex, "--require-anchored"]):
         assert _cli("verify", rid, "--db", path, *args).exit_code == 0
     assert _snapshot(path) == before
     assert os.stat(path).st_mtime_ns == mtime
