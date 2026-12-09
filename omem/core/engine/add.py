@@ -2,7 +2,7 @@
 
 import logging
 import time
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -65,7 +65,7 @@ class AddMixin:
             conf = confidence if confidence is not None else 1.0
 
             if self._dedup_enabled and not force:
-                dedup_id = self._check_dedup(vector, content)
+                dedup_id = self._check_dedup(vector, content, namespace)
                 if dedup_id:
                     return dedup_id
 
@@ -77,7 +77,15 @@ class AddMixin:
 
             with WriteContext(self._lock):
                 if mem_id in self.kv:
-                    return mem_id
+                    existing = self.kv.get(mem_id)
+                    if existing is not None and self._same_memory(existing, content, namespace):
+                        return mem_id  # true duplicate: same content, same namespace
+                    # id hit with different content/namespace: never drop the new memory
+                    new_id = self._collision_free_id(mem_id, namespace, content)
+                    if new_id in self.kv:  # an earlier collision already stored this exact content
+                        return new_id
+                    self._on_id_collision(mem_id, new_id, namespace)
+                    mem_id = new_id
                 tokens = set(_TOKENIZER.findall(content.lower()))
                 token_hashes = np.array(
                     [_token_hash(t) for t in tokens], dtype=np.uint64
@@ -172,16 +180,40 @@ class AddMixin:
             force=force,
         )
 
-    def _check_dedup(self, vector: np.ndarray, content: str) -> Optional[str]:
+    @staticmethod
+    def _same_memory(existing: Any, content: str, namespace: str) -> bool:
+        return existing.content == content and (existing.namespace or "default") == (namespace or "default")
+
+    def _collision_free_id(self, base_id: str, namespace: str, content: str) -> str:
+        """Deterministic id for a colliding memory: re-hash with a counter until free or same memory."""
+        for n in range(1, 1000):
+            cand = _fast_hash(f"{base_id}\0{namespace or 'default'}\0{content}\0{n}")
+            existing = self.kv.get(cand) if cand in self.kv else None
+            if existing is None or self._same_memory(existing, content, namespace):
+                return cand
+        raise RuntimeError("could not derive a collision-free memory id")
+
+    def _on_id_collision(self, old_id: str, new_id: str, namespace: str) -> None:
+        """Hook: a different memory already owns ``old_id``. Phase 2 routes this to the ledger
+        as an evidence event; until then it is logged and counted (never silent)."""
+        metrics.increment("id_collision")
+        logger.warning("memory id collision on %s in namespace %r; stored as %s", old_id, namespace, new_id)
+
+    def _check_dedup(self, vector: np.ndarray, content: str, namespace: str = "default") -> Optional[str]:
         if self.vector_index.size == 0:
             return None
-        scores, indices = self.vector_index.search(vector, 1)
-        if len(scores) > 0:
-            top_score, top_idx = float(scores[0]), int(indices[0])
+        # Namespace-scoped: look at several candidates and only accept one from the same namespace.
+        # LIMIT: only the 32 nearest candidates (any namespace) are inspected; a same-namespace
+        # duplicate ranked below 32 other-namespace near-matches is missed (stored as a new memory).
+        k = min(self.vector_index.size, 32)
+        scores, indices = self.vector_index.search(vector, k)
+        ns = namespace or "default"
+        for top_score, top_idx in zip(scores, indices):
+            top_score, top_idx = float(top_score), int(top_idx)
             if top_score > _DEDUP_THRESHOLD and 0 <= top_idx < len(self._id_order):
                 existing_id = self._id_order[top_idx]
                 existing = self.kv.get(existing_id)
-                if existing and existing.active:
+                if existing and (existing.namespace or "default") == ns and existing.active:
                     existing.access_count += 1
                     existing.last_accessed = time.time()
                     existing.evidence_count += 1
