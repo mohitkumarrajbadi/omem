@@ -54,8 +54,20 @@ class LifecycleMixin:
             mem = self.kv.get(memory_id)
             if mem:
                 mem.active = False
+                # persist the soft delete; otherwise it reverts to active on reload
+                if hasattr(self, "write_buffer"):
+                    self.write_buffer.enqueue(mem)
                 return True
         return False
+
+    def hard_delete(self, memory_id: str) -> bool:
+        """Permanently remove one memory from the backend and the in-memory cache."""
+        with WriteContext(self._lock):
+            if hasattr(self, "write_buffer"):
+                self.write_buffer.flush()  # a pending write must not resurrect it
+            in_backend = bool(self.backend.delete(memory_id)) if self.backend is not None else False
+            in_cache = self.kv.delete(memory_id)
+            return in_backend or in_cache
 
     def all_memories(
         self, namespace: Optional[str] = None, include_inactive: bool = False
@@ -71,6 +83,10 @@ class LifecycleMixin:
     def clear(self, namespace: Optional[str] = None):
         """Wipe memory namespace or full engine."""
         with WriteContext(self._lock):
+            if hasattr(self, "write_buffer"):
+                self.write_buffer.flush()  # pending writes must not resurrect cleared data
+            if namespace and self.backend is not None:
+                self.backend.delete_namespace(namespace)  # durable, not just in-memory
             self.kv.clear(namespace)
             self.working_memory.clear()
 
