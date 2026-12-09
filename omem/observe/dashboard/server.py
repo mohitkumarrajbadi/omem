@@ -13,6 +13,7 @@ import os
 import socketserver
 import threading
 import webbrowser
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -26,57 +27,100 @@ _HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OMem — Local GUI</title>
+<title>OMEM — Local Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;650;700&display=swap" rel="stylesheet" />
 <style>
 :root {
-  --bg: #f7f6f3;
-  --surface: #ffffff;
-  --ink: #1a1a1a;
-  --muted: #5c5c5c;
-  --line: #d9d6cf;
-  --accent: #0b3d2e;
-  --accent-soft: #e6f0eb;
-  --warn: #8a5a00;
-  --warn-bg: #fff6e5;
-  --bad: #8b1e1e;
-  --bad-bg: #fceaea;
-  --ok: #0b3d2e;
-  --ok-bg: #e6f0eb;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --bg: #0a0a0a;
+  --surface: #111314;
+  --ink: #e8eef0;
+  --muted: #9aabaf;
+  --line: rgba(152, 195, 209, 0.18);
+  --accent: #98c3d1;
+  --accent-soft: rgba(152, 195, 209, 0.12);
+  --accent-invert: #0a0a0a;
+  --warn: #d4a24a;
+  --warn-bg: rgba(212, 162, 74, 0.14);
+  --bad: #e07a72;
+  --bad-bg: rgba(224, 122, 114, 0.14);
+  --ok: #7dbea3;
+  --ok-bg: rgba(125, 190, 163, 0.14);
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: var(--sans); background: var(--bg); color: var(--ink); font-size: 13px; line-height: 1.45; min-height: 100vh; }
+body {
+  font-family: var(--sans); background: var(--bg); color: var(--ink); font-size: 13px; line-height: 1.45; min-height: 100vh;
+  background-image:
+    radial-gradient(900px 480px at 10% -10%, rgba(152, 195, 209, 0.12), transparent 55%),
+    linear-gradient(180deg, #0c0e0f 0%, #0a0a0a 60%, #070808 100%);
+}
 a { color: var(--accent); }
-header.top { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); padding: 0.75rem 1.25rem 0.65rem; }
-.brand-row { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
-.brand { font-size: 1.15rem; font-weight: 650; letter-spacing: -0.02em; }
-.tagline { color: var(--muted); font-size: 0.85rem; }
-.badge { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.06em; border: 1px solid var(--line); padding: 0.1rem 0.4rem; color: var(--muted); }
-.status-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.35rem 1rem; font-family: var(--mono); font-size: 11px; }
+header.top {
+  position: sticky; top: 0; z-index: 20; background: rgba(10, 10, 10, 0.94);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line); padding: 0.75rem 1.25rem 0.65rem;
+}
+.brand-row { display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
+.brand-logo { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.brand-logo img { display: block; width: min(100%, 9.5rem); height: auto; }
+.brand-logo .tagline {
+  font-family: var(--mono); color: rgba(255,255,255,0.82); font-size: 0.68rem; letter-spacing: 0.02em;
+}
+.brand-meta { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; margin-left: auto; }
+.badge {
+  font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.06em;
+  border: 1px solid rgba(152, 195, 209, 0.35); padding: 0.15rem 0.45rem; color: var(--accent);
+  background: rgba(152, 195, 209, 0.08);
+}
+.status-strip {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  gap: 0.35rem 1rem; font-family: var(--mono); font-size: 11px;
+}
 .status-strip .k { color: var(--muted); display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
 .status-strip .v { color: var(--ink); word-break: break-all; }
-.tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); background: var(--surface); padding: 0 1rem; overflow-x: auto; }
-.tab-btn { background: none; border: none; border-bottom: 2px solid transparent; padding: 0.55rem 0.75rem; margin-bottom: -1px; cursor: pointer; color: var(--muted); font: inherit; font-weight: 500; white-space: nowrap; }
+.tabs {
+  display: flex; gap: 0; border-bottom: 1px solid var(--line); background: #050606;
+  padding: 0 1rem; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.tab-btn {
+  background: none; border: none; border-bottom: 2px solid transparent; padding: 0.55rem 0.75rem;
+  margin-bottom: -1px; cursor: pointer; color: var(--muted); font: inherit; font-weight: 500; white-space: nowrap;
+}
 .tab-btn:hover { color: var(--ink); }
 .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
-main { padding: 1rem 1.25rem 2rem; max-width: 1280px; margin: 0 auto; }
+main { padding: 1rem 1.25rem 2rem; max-width: 1280px; margin: 0 auto; width: 100%; min-width: 0; }
 .tab-panel { display: none; }
-.tab-panel.active { display: block; }
-.row { display: grid; gap: 0.75rem; }
-.row.two { grid-template-columns: 1.15fr 1fr; }
-.row.three { grid-template-columns: 1fr 1fr 1fr; }
-@media (max-width: 900px) { .row.two, .row.three { grid-template-columns: 1fr; } }
-.panel { background: var(--surface); border: 1px solid var(--line); padding: 0.75rem 0.85rem; }
+.tab-panel.active { display: block; min-width: 0; }
+.row { display: grid; gap: 0.75rem; min-width: 0; }
+.row.two { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.row.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 900px) {
+  .row.two, .row.three { grid-template-columns: 1fr; }
+  header.top, main { padding-left: 0.85rem; padding-right: 0.85rem; }
+  .brand-logo img { width: 7.5rem; }
+  .brand-meta { margin-left: 0; width: 100%; }
+  .toolbar input[type=search], .toolbar input[type=text] { min-width: 0; flex: 1 1 100%; }
+}
+.panel {
+  background: var(--surface); border: 1px solid var(--line); padding: 0.75rem 0.85rem;
+  border-radius: 8px; min-width: 0; width: 100%;
+}
 .panel h2 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; margin-bottom: 0.55rem; }
-.toolbar { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-bottom: 0.65rem; }
-button, .btn { font: inherit; cursor: pointer; background: var(--accent); color: #fff; border: 1px solid var(--accent); padding: 0.35rem 0.7rem; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-bottom: 0.65rem; min-width: 0; }
+button, .btn {
+  font: inherit; cursor: pointer; background: var(--accent); color: var(--accent-invert);
+  border: 1px solid var(--accent); padding: 0.35rem 0.7rem; border-radius: 6px;
+}
 button.secondary, .btn.secondary { background: var(--surface); color: var(--ink); border-color: var(--line); }
+button.secondary:hover, .btn.secondary:hover { border-color: var(--accent); color: var(--accent); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
-button.danger { background: var(--bad); border-color: var(--bad); }
+button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 input[type=text], input[type=search], input[type=number], textarea, select {
-  font: inherit; font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); background: var(--bg);
-  padding: 0.35rem 0.5rem; min-width: 8rem; color: var(--ink);
+  font: inherit; font-family: var(--mono); font-size: 12px; border: 1px solid var(--line);
+  background: #1a1f21; padding: 0.35rem 0.5rem; min-width: min(100%, 8rem); color: var(--ink); border-radius: 6px;
 }
 textarea { width: 100%; min-height: 4.5rem; resize: vertical; font-family: var(--sans); }
 label.field { display: block; margin-bottom: 0.55rem; }
@@ -87,10 +131,10 @@ table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th { text-align: left; color: var(--muted); font-weight: 550; border-bottom: 1px solid var(--line); padding: 0.3rem 0.35rem; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
 td { border-bottom: 1px solid var(--line); padding: 0.35rem; vertical-align: top; font-family: var(--mono); font-size: 11px; }
 tr:hover td { background: var(--accent-soft); cursor: pointer; }
-.pill { display: inline-block; padding: 0.05rem 0.35rem; border: 1px solid var(--line); font-size: 10px; font-family: var(--mono); }
-.pill.ok { background: var(--ok-bg); border-color: #b7d4c6; color: var(--ok); }
-.pill.bad { background: var(--bad-bg); border-color: #e3b6b6; color: var(--bad); }
-.pill.warn { background: var(--warn-bg); border-color: #e6d3a6; color: var(--warn); }
+.pill { display: inline-block; padding: 0.05rem 0.35rem; border: 1px solid var(--line); font-size: 10px; font-family: var(--mono); border-radius: 4px; }
+.pill.ok { background: var(--ok-bg); border-color: rgba(125, 190, 163, 0.45); color: var(--ok); }
+.pill.bad { background: var(--bad-bg); border-color: rgba(224, 122, 114, 0.45); color: var(--bad); }
+.pill.warn { background: var(--warn-bg); border-color: rgba(212, 162, 74, 0.45); color: var(--warn); }
 .timeline { list-style: none; }
 .timeline li { border-left: 2px solid var(--line); padding: 0.35rem 0 0.55rem 0.75rem; margin-left: 0.35rem; position: relative; }
 .timeline li::before { content: ""; position: absolute; left: -5px; top: 0.55rem; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
@@ -98,17 +142,18 @@ tr:hover td { background: var(--accent-soft); cursor: pointer; }
 .timeline .detail { color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: pre-wrap; }
 .muted { color: var(--muted); }
 .mono { font-family: var(--mono); font-size: 11px; }
-.scroll { max-height: 280px; overflow: auto; }
+.scroll { max-height: 280px; overflow: auto; -webkit-overflow-scrolling: touch; }
 .scroll.tall { max-height: 420px; }
 .scroll.xtall { max-height: 520px; }
 #inspect-out, #prov-out, #demo-log, #mcp-json, #export-out, #tools-log, #health-out {
   font-family: var(--mono); font-size: 11px; white-space: pre-wrap;
-  background: var(--bg); border: 1px solid var(--line); padding: 0.5rem; max-height: 280px; overflow: auto;
+  background: #050606; border: 1px solid var(--line); padding: 0.5rem; max-height: 280px; overflow: auto;
+  border-radius: 6px; color: var(--accent);
 }
-#graph-svg { width: 100%; height: 400px; background: var(--bg); border: 1px solid var(--line); }
+#graph-svg { width: 100%; height: min(400px, 55vh); background: #050606; border: 1px solid var(--line); border-radius: 6px; }
 .node circle { stroke: var(--line); stroke-width: 1; cursor: pointer; }
 .node text { font-size: 10px; fill: var(--muted); pointer-events: none; }
-.link { stroke: #c5c1b7; stroke-opacity: 0.7; }
+.link { stroke: rgba(152, 195, 209, 0.35); stroke-opacity: 0.8; }
 .hint { color: var(--muted); font-size: 11px; }
 .scorebar { display: inline-block; height: 6px; background: var(--accent); vertical-align: middle; max-width: 80px; }
 .recall-row { border-bottom: 1px solid var(--line); padding: 0.45rem 0.2rem; }
@@ -116,17 +161,25 @@ tr:hover td { background: var(--accent-soft); cursor: pointer; }
 .recall-row .top { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
 .recall-row .content { font-family: var(--sans); font-size: 12.5px; margin: 0.2rem 0; }
 .recall-row .meta { color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
-.score-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.35rem; margin-top: 0.4rem; }
-.score-grid div { background: var(--bg); border: 1px solid var(--line); padding: 0.25rem; text-align: center; font-family: var(--mono); font-size: 10px; }
+.score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr)); gap: 0.35rem; margin-top: 0.4rem; }
+.score-grid div { background: #050606; border: 1px solid var(--line); padding: 0.25rem; text-align: center; font-family: var(--mono); font-size: 10px; border-radius: 4px; }
 .score-grid .n { font-weight: 650; color: var(--accent); display: block; font-size: 12px; }
+@media (max-width: 640px) {
+  .status-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scroll.tall, .scroll.xtall { max-height: min(50vh, 320px); }
+}
 </style>
 </head>
 <body>
 <header class="top">
   <div class="brand-row">
-    <div class="brand">OMem</div>
-    <div class="tagline">Local GUI — audit, recall, MCP, settings</div>
-    <span class="badge">Local preview</span>
+    <div class="brand-logo">
+      <img src="/brand/omem-logo.png" alt="OMEM" width="200" height="72" />
+      <div class="tagline">Audit &amp; rollback for AI agents</div>
+    </div>
+    <div class="brand-meta">
+      <span class="badge">Local console</span>
+    </div>
   </div>
   <div class="status-strip" id="status-strip">
     <div><span class="k">Session</span><span class="v" id="st-session">…</span></div>
@@ -615,7 +668,7 @@ async function loadGraph() {
   svg.attr('viewBox', [0, 0, W, H]);
   if (!data.nodes || !data.nodes.length) { document.getElementById('graph-info').textContent = 'No entities indexed yet.'; return; }
   document.getElementById('graph-info').textContent = data.nodes.length + ' entities · ' + (data.edges || []).length + ' edges';
-  const colors = { CONCEPT: '#0b3d2e', PERSON: '#8a5a00', default: '#5c5c5c' };
+  const colors = { CONCEPT: '#98c3d1', PERSON: '#d4a24a', default: '#9aabaf' };
   const sim = d3.forceSimulation(data.nodes)
     .force('link', d3.forceLink(data.edges).id(d => d.id).distance(80))
     .force('charge', d3.forceManyBody().strength(-160))
@@ -875,10 +928,20 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Access-Control-Allow-Origin", "null")
         self.end_headers()
-        if isinstance(data, str):
+        if isinstance(data, (bytes, bytearray)):
+            self.wfile.write(data)
+        elif isinstance(data, str):
             self.wfile.write(data.encode())
         else:
             self.wfile.write(json.dumps(data, default=str).encode())
+
+    def _send_logo(self) -> None:
+        """Serve the OMEM wordmark shipped next to this module."""
+        logo = Path(__file__).resolve().parent / "static" / "omem-logo.png"
+        if not logo.is_file():
+            self._send({"error": "logo not found"}, code=404)
+            return
+        self._send(logo.read_bytes(), "image/png")
 
     def _read_json(self) -> Dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
@@ -941,6 +1004,9 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
 
         if path in ("/", "/index.html"):
             self._send(_HTML, "text/html")
+            return
+        if path in ("/brand/omem-logo.png", "/static/omem-logo.png"):
+            self._send_logo()
             return
 
         try:

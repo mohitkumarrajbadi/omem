@@ -8,6 +8,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["omem*"]
 
+[tool.setuptools.package-data]
+omem = ["observe/dashboard/static/*.png"]
+
 [project]
 name = "omem-os"
 dynamic = ["version"]
