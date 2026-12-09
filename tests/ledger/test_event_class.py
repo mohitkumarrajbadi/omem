@@ -3,7 +3,13 @@ import dataclasses
 
 import pytest
 
-from omem.ledger.chain import LedgerConfig, LedgerError, compute_event_hash, genesis_hash, payload_content_tag, validate_v2_strict
+from omem.ledger.chain import (
+    LedgerConfig,
+    LedgerError,
+    compute_event_hash,
+    payload_content_tag,
+    validate_v2_strict,
+)
 from omem.ledger.verify import verify_run
 from omem.state import RunOS
 from omem.state.exceptions import RunEventError
