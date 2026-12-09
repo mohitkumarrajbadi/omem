@@ -1,5 +1,7 @@
 # Namespaces — automatic project memory
 
+> **Status:** the `omem ns`, `omem use` and `omem remember --personal` commands shown below are **not wired into the CLI yet** ([#16](https://github.com/mohitkumarrajbadi/omem/issues/16)). The resolution logic exists in `omem/namespace_resolve.py`; use `OMEM_NS` / `--namespace` meanwhile.
+
 OMem keeps **one** SQLite brain (`~/.omem/brain.db`) and partitions it by
 **namespace**. Namespaces are create-on-write: the first `remember` into a name
 creates it; later writes merge into the same bucket. There is no separate
