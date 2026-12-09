@@ -65,7 +65,7 @@ header.top {
 }
 .brand-row { display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
 .brand-logo { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
-.brand-logo img { display: block; width: min(100%, 9.5rem); height: auto; }
+.brand-logo .wordmark { font-weight: 800; font-size: 1.6rem; letter-spacing: 0.12em; line-height: 1.1; }
 .brand-logo .tagline {
   font-family: var(--mono); color: rgba(255,255,255,0.82); font-size: 0.68rem; letter-spacing: 0.02em;
 }
@@ -100,7 +100,7 @@ main { padding: 1rem 1.25rem 2rem; max-width: 1280px; margin: 0 auto; width: 100
 @media (max-width: 900px) {
   .row.two, .row.three { grid-template-columns: 1fr; }
   header.top, main { padding-left: 0.85rem; padding-right: 0.85rem; }
-  .brand-logo img { width: 7.5rem; }
+  .brand-logo .wordmark { font-size: 1.3rem; }
   .brand-meta { margin-left: 0; width: 100%; }
   .toolbar input[type=search], .toolbar input[type=text] { min-width: 0; flex: 1 1 100%; }
 }
@@ -174,7 +174,7 @@ tr:hover td { background: var(--accent-soft); cursor: pointer; }
 <header class="top">
   <div class="brand-row">
     <div class="brand-logo">
-      <img src="/brand/omem-logo.png" alt="OMEM" width="200" height="72" />
+      <img src="/brand/omem-logo.png" alt="OMEM" width="200" height="72" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'wordmark',textContent:'OMEM'}))" />
       <div class="tagline">Audit &amp; rollback for AI agents</div>
     </div>
     <div class="brand-meta">
@@ -936,7 +936,7 @@ class DashboardHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(data, default=str).encode())
 
     def _send_logo(self) -> None:
-        """Serve the OMEM wordmark shipped next to this module."""
+        """Serve the OMEM logo if the package ships it; the page falls back to a text mark otherwise."""
         logo = Path(__file__).resolve().parent / "static" / "omem-logo.png"
         if not logo.is_file():
             self._send({"error": "logo not found"}, code=404)
