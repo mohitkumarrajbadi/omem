@@ -15,8 +15,8 @@ from omem.ledger.verify import BROKEN, UNCHAINED, VALID_SEALED, VALID_UNSEALED
 from omem.state import RunOS
 from omem.state.run_store import SQLiteRunStore
 
-from .conftest import ORG, sql, verify
 from . import legacy_run_store_v1 as legacy
+from .conftest import ORG, sql, verify
 
 
 def _v1_run(path, n=3):
@@ -145,7 +145,7 @@ def test_cli_keygen_and_env_signing(tmp_path, monkeypatch):
     key = str(tmp_path / "k.hex")
     r = _cli("ledger", "keygen", "--out", key)
     assert r.exit_code == 0 and "public_key=" in r.output
-    pub = [l.split("=", 1)[1] for l in r.output.splitlines() if l.startswith("public_key=")][0]
+    pub = [ln.split("=", 1)[1] for ln in r.output.splitlines() if ln.startswith("public_key=")][0]
     monkeypatch.setenv("OMEM_LEDGER", "1")
     monkeypatch.setenv("OMEM_LEDGER_KEY_FILE", key)
     path = str(tmp_path / "e.db")

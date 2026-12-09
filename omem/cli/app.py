@@ -1730,9 +1730,9 @@ def ledger_keygen(out: str):
 def verify_cmd(ctx, run_id, db_path, pubkey, org, expect_head, require_sealed, as_json):
     """Verify a run's hash chain. Exit 0 = valid (and sealed if --require-sealed)."""
     from ..ledger.chain import LedgerError
+    from ..ledger.readonly import load_run_readonly
     from ..ledger.sign import parse_pubkey
     from ..ledger.verify import UNCHAINED, VALID_SEALED, verify_run
-    from ..ledger.readonly import load_run_readonly
 
     db = db_path or (ctx.obj or {}).get("db_path") or os.path.expanduser("~/.omem/brain.db")
     try:

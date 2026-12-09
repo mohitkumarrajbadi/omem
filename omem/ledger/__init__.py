@@ -2,4 +2,11 @@
 
 from .chain import ChainConflictError, LedgerConfig, LedgerError  # noqa: F401
 from .jcs import CanonicalizationError, canonicalize  # noqa: F401
-from .verify import BROKEN, UNCHAINED, VALID_SEALED, VALID_UNSEALED, VerifyResult, verify_run  # noqa: F401
+from .verify import (  # noqa: F401
+    BROKEN,
+    UNCHAINED,
+    VALID_SEALED,
+    VALID_UNSEALED,
+    VerifyResult,
+    verify_run,
+)

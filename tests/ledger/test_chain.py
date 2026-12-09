@@ -4,8 +4,7 @@ import sqlite3
 
 import pytest
 
-from omem.ledger.chain import LedgerError
-from omem.ledger.verify import BROKEN, UNCHAINED, VALID_SEALED, VALID_UNSEALED
+from omem.ledger.verify import BROKEN, VALID_SEALED, VALID_UNSEALED
 from omem.state import RunEventError
 
 from .conftest import ORG, sql, verify
@@ -147,8 +146,8 @@ def test_forged_signature_wrong_key_and_swapped_key_id(make_run, signer):
 
 
 def test_attacker_resigns_whole_chain_with_own_key_rejected_by_pinned_pubkey(make_run, signer):
-    from omem.ledger.sign import Ed25519Signer
     from omem.ledger.chain import compute_event_hash
+    from omem.ledger.sign import Ed25519Signer
     from omem.state.run_store import SQLiteRunStore
 
     _, rid, path = make_run(4, signer=signer)
@@ -187,8 +186,8 @@ def test_chain_cannot_be_spliced_across_runs_or_orgs(make_run, tmp_path):
     assert verify(path, rid, org_id="other-org").state == BROKEN
     # copy events of run A under run B's id
     _, rid2, path2 = make_run(4, db=str(tmp_path / "b.db"))
-    from omem.state.run_store import SQLiteRunStore
     from omem.ledger.verify import verify_run
+    from omem.state.run_store import SQLiteRunStore
 
     evs = SQLiteRunStore(path).list_events(rid)
     res = verify_run(evs, run_id=rid2, org_id=ORG, namespace="default")
@@ -212,7 +211,6 @@ def test_idempotency_retry_one_event_chain_intact(make_run):
 
 def test_idempotency_retry_at_store_level_returns_existing(make_run):
     runos, rid, _ = make_run(2)
-    from omem.types import RunEvent
     import dataclasses
 
     a = runos.record_event(rid, "tool_call", {"k": 1}, idempotency_key="z")

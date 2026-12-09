@@ -6,7 +6,6 @@ Hash chaining never imports this module.
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 from .chain import LedgerError, sha256_hex
 
@@ -17,8 +16,8 @@ KEYID_DOMAIN = b"omem.keyid.v2\x00"
 
 def _crypto():
     try:
-        from cryptography.hazmat.primitives.asymmetric import ed25519
         from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ed25519
     except ImportError:
         raise LedgerError(
             "signing requires the 'cryptography' package: pip install 'omem-os[secure]'"

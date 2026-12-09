@@ -44,13 +44,17 @@ def build(n, signer=None):
 evs = build(N)
 ts = []
 for _ in range(REPEATS):
-    t = time.perf_counter(); r = verify_run(evs, run_id="r", org_id="o", namespace="default"); ts.append(time.perf_counter() - t)
+    t = time.perf_counter()
+    r = verify_run(evs, run_id="r", org_id="o", namespace="default")
+    ts.append(time.perf_counter() - t)
 print("verify %d events, hash only, state=%s: %s" % (N, r.state, stats(ts)))
 sg = Ed25519Signer(bytes(range(32)))
 evs = build(N, sg)
 ts = []
 for _ in range(REPEATS):
-    t = time.perf_counter(); r = verify_run(evs, run_id="r", org_id="o", namespace="default", pubkey=sg.public_raw); ts.append(time.perf_counter() - t)
+    t = time.perf_counter()
+    r = verify_run(evs, run_id="r", org_id="o", namespace="default", pubkey=sg.public_raw)
+    ts.append(time.perf_counter() - t)
 print("verify %d events, hash+Ed25519, state=%s: %s" % (N, r.state, stats(ts)))
 
 n_db = 10_000

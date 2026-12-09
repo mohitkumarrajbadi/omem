@@ -11,7 +11,6 @@ Set ``persistent = True`` and implement ``reopen(store, tmp_path)`` if the store
 survives process restarts.
 """
 
-import dataclasses
 import threading
 import time
 
