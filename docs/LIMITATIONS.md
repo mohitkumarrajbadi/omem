@@ -46,3 +46,11 @@ See [`omem-cloud/PRODUCTION_READINESS.md`](../../omem-cloud/PRODUCTION_READINESS
   instruments some routes, not every route.
 - The Python AST codebase index and the local dashboard are Alpha. They are
   not part of the enterprise audit pitch.
+
+## Plaintext labels and query text
+
+- Snapshot labels (`agent.snapshot(label=...)`) are stored in plaintext in provenance
+  events and in in-memory trace events. **Do not put secrets or personal data in labels.**
+- Durable audit no longer stores recall query text (it stores `query_len`, and a per-tenant
+  HMAC tag only when `OMEM_TENANT_HMAC_KEY` is set). In-memory trace events still carry the
+  first 80 characters of a recall query for the lifetime of the process.
