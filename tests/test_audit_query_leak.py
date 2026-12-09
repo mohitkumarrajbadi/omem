@@ -94,3 +94,22 @@ def test_audit_log_api_still_reports_recall(make):
 
     log = AuditLogger(db_path=audit).get_audit_log(operation="recall")
     assert log and log[0]["operation"] == "recall"
+
+
+def test_tags_are_stable_and_logged_fallback(monkeypatch, caplog):
+    from omem.governance import audit as audit_mod
+
+    monkeypatch.setenv("OMEM_TENANT_HMAC_KEY", KEY)
+    t1 = audit_mod.query_audit_fields(QUERY, "tenant-a")["query_hmac"]
+    assert t1 == audit_mod.query_audit_fields(QUERY, "tenant-a")["query_hmac"]  # deterministic
+    assert t1 != audit_mod.query_audit_fields(QUERY + " ", "tenant-a")["query_hmac"]
+    assert len(t1) == 32
+
+    def boom(**kw):
+        raise RuntimeError("no session")
+
+    monkeypatch.setattr("omem.backends.pg_session.resolve_pg_session", boom)
+    with caplog.at_level("WARNING"):
+        t2 = audit_mod.query_audit_fields(QUERY, "tenant-a")["query_hmac"]
+    assert "could not resolve org" in caplog.text
+    assert t2 == t1  # no org configured in this env, so the fallback "" yields the same tag

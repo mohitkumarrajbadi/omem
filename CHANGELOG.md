@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Audit no longer stores recall query text.** New `recall` audit rows carry `query_len` and, only
+  when `OMEM_TENANT_HMAC_KEY` is set, a per-tenant `query_hmac` tag. **Existing `audit.db` files may
+  still contain plaintext recall queries** (the old `query` field, first 200 characters) from earlier
+  versions; they are not rewritten. Until a scrub exists, treat old `audit.db` files and their backups
+  as containing user text. Proposed (not yet implemented): `omem audit scrub --db FILE [--dry-run]`
+  that backs up the file, removes the `query` key from `recall` rows' `extra` JSON, runs `VACUUM`, and
+  reports the row count (`VACUUM` plus deleting WAL/backups is needed to remove bytes from disk).
+- Snapshot labels and in-memory trace queries remain plaintext (see `docs/LIMITATIONS.md`).
+
 ### Changed
 
 - **Branching** — open-source workflow is now `feat/*` → PR → **`main`**

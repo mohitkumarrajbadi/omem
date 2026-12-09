@@ -20,6 +20,8 @@ def _tenant_org(namespace: str) -> str:
 
         return resolve_pg_session(fallback_namespace=namespace or "default").org_id or ""
     except Exception:
+        # A silent fallback to "" would change tags (different tenant subkey) without a trace.
+        logger.warning("could not resolve org for audit query tag; using empty org", exc_info=True)
         return ""
 
 
