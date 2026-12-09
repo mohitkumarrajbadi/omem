@@ -34,6 +34,17 @@ from .rag import RAGMixin
 logger = get_logger(__name__)
 
 
+def _env_dedup_threshold() -> float:
+    import os
+
+    from .utils import _DEDUP_THRESHOLD
+
+    try:
+        return float(os.environ.get("OMEM_DEDUP_THRESHOLD", _DEDUP_THRESHOLD))
+    except ValueError:
+        return float(_DEDUP_THRESHOLD)
+
+
 class BrainTrace(AddMixin, RAGMixin, LifecycleMixin):
     """Core Memory Operating System engine (Modular Version)."""
 
@@ -63,6 +74,7 @@ class BrainTrace(AddMixin, RAGMixin, LifecycleMixin):
         self._id_order: List[str] = []
         self._noise_gate_enabled = True
         self._dedup_enabled = True
+        self.dedup_threshold = _env_dedup_threshold()
         self._fusion_weights = DEFAULT_WEIGHTS
         self._start_time = time.time()
 

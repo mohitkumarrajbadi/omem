@@ -5,7 +5,7 @@ Unified interface for managing memory: add, update, rag, compress, and forget.
 
 import logging
 import os
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .backends.sqlite import SQLiteBackend
 from .core.engine import BrainTrace, DreamResult, ForgetResult
@@ -108,6 +108,12 @@ class OMem:
         )
         self._audit.log("add", memory_id=memory_id_result, namespace=namespace, source=source)
         return memory_id_result
+
+    def add_ex(self, content: str, namespace: str = "default", source: str = "user", **kwargs: Any):
+        """Like ``add`` but returns ``AddResult(id, deduplicated, existing_id, near_dup_of)``."""
+        result = self.brain.add_ex(content, namespace=namespace, source=source, **kwargs)
+        self._audit.log("add", memory_id=result.id, namespace=namespace, source=source)
+        return result
 
     def add_experience(
         self,
