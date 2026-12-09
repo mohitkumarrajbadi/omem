@@ -203,6 +203,8 @@ class AddMixin:
         if self.vector_index.size == 0:
             return None
         # Namespace-scoped: look at several candidates and only accept one from the same namespace.
+        # LIMIT: only the 32 nearest candidates (any namespace) are inspected; a same-namespace
+        # duplicate ranked below 32 other-namespace near-matches is missed (stored as a new memory).
         k = min(self.vector_index.size, 32)
         scores, indices = self.vector_index.search(vector, k)
         ns = namespace or "default"

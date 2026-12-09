@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Semantic dedup is now namespace-scoped.** Previously, adding text to namespace B that was
+  near-identical to a memory in namespace A returned A's id and stored nothing in B (and revealed
+  that A held similar content). Dedup now only matches memories in the same namespace.
+  **Limit:** the matcher inspects the 32 nearest candidates across all namespaces; in an index
+  dominated by other namespaces' near-identical content, a same-namespace duplicate outside the top 32
+  can be missed and stored as a new memory (a duplicate, never data loss).
+- **Id collisions no longer drop memories.** An id hit now compares full content and namespace; a
+  different memory gets a deterministic collision-free id and a warning/`id_collision` metric.
+  Known, not fixed: dedup does not distinguish orgs inside one shared engine.
+
 ### Changed
 
 - **Branching** — open-source workflow is now `feat/*` → PR → **`main`**
