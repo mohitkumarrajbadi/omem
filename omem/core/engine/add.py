@@ -1,8 +1,8 @@
 """Engine Mixin: Addition Pipeline."""
 
+import contextvars
 import logging
 import time
-import contextvars
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -15,7 +15,7 @@ from ..brain.ingestion import apply_ingest_to_memory, ingest_experience
 from ..brain.noise_gate import check_noise
 from ..utils.concurrency import WriteContext
 from ..utils.metrics import metrics
-from .utils import _DEDUP_THRESHOLD, _TOKENIZER, _fast_hash, _token_hash
+from .utils import _TOKENIZER, _fast_hash, _token_hash
 
 logger = logging.getLogger(__name__)
 
