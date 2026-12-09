@@ -282,6 +282,7 @@ class AgentState:
         config: Optional[AgentConfig] = None,
         encryption_key: Optional[str] = None,
         otel_endpoint: Optional[str] = None,
+        ledger: Optional[Any] = None,
         **omem_kwargs: Any,
     ) -> None:
         # Resolve config: explicit config takes precedence over kwargs
@@ -378,6 +379,7 @@ class AgentState:
             store=_run_store,
             state=self._state,
             namespace=_cfg.namespace,
+            ledger=ledger,  # omem.ledger.LedgerConfig or None (-> env: OMEM_LEDGER)
         )
 
         # ── Context layer (Phase 3) ───────────────────────────────────

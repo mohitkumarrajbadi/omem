@@ -20,16 +20,29 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from ..ledger.chain import (
+    SCHEMA_V2,
+    ChainConflictError,
+    LedgerConfig,
+    LedgerError,
+    bridge_hash,
+    canonical_timestamp,
+    compute_event_hash,
+    genesis_hash,
+    validate_v2_strict,
+)
 from ..types import (
     Run,
     RunEvent,
     StatePayload,
+    is_first_party_only,
     is_valid_run_event_type,
 )
 from .exceptions import (
     CheckpointNotFoundError,
     RunEventError,
     RunNotFoundError,
+    RunSealedError,
     SessionNotFoundError,
 )
 from .run_store import InMemoryRunStore, RunStore, SQLiteRunStore
@@ -108,6 +121,7 @@ class ActiveRun:
         correlation_id: Optional[str] = None,
         idempotency_key: Optional[str] = None,
         payload_ref: Optional[str] = None,
+        payload_hash: Optional[str] = None,
     ) -> RunEvent:
         return self._os.record_event(
             self.run_id,
@@ -118,6 +132,7 @@ class ActiveRun:
             correlation_id=correlation_id,
             idempotency_key=idempotency_key,
             payload_ref=payload_ref,
+            payload_hash=payload_hash,
         )
 
     def checkpoint(self) -> str:
@@ -163,6 +178,13 @@ class ActiveRun:
         )
 
 
+def _event_class_for(event_type: str) -> str:
+    from ..types import FIRST_PARTY_FAMILIES, first_party_family
+
+    fam = first_party_family(event_type)
+    return FIRST_PARTY_FAMILIES[fam] if fam else "evidence"
+
+
 class RunOS:
     """Run lifecycle manager — dual-writes events + StatePayload via StateOS."""
 
@@ -173,7 +195,10 @@ class RunOS:
         *,
         namespace: str = "default",
         db_path: Optional[str] = None,
+        ledger: Optional[LedgerConfig] = None,
     ) -> None:
+        self.ledger = ledger if ledger is not None else LedgerConfig.from_env()
+        self._last_head_ts: Dict[str, float] = {}
         if store is not None:
             self._store = store
         elif db_path is not None:
@@ -236,6 +261,7 @@ class RunOS:
             {"goal": goal, "agent_id": agent_id, "label": label},
             actor="system",
             correlation_id=correlation_id,
+            first_party=True,
         )
         return ActiveRun(self, self.get_run(run.run_id))
 
@@ -301,6 +327,7 @@ class RunOS:
                         "lease_until": prev_until,
                     },
                     actor="system",
+                    first_party=True,
                 )
 
         # Restore live cursor from latest checkpoint when available
@@ -347,8 +374,136 @@ class RunOS:
                 "needs_reconcile": run.needs_reconcile,
             },
             actor="system",
+            first_party=True,
         )
         return ActiveRun(self, self.get_run(run_id))
+
+    # -- ledger (event format v2) -------------------------------------------
+
+    def _ledger_start_hash(self, run: Run) -> str:
+        meta = self._store.get_ledger_meta(run.run_id)
+        if meta is None:
+            gen = genesis_hash(self.ledger.org_id, run.namespace, run.run_id)
+            legacy = self._store.list_events(run.run_id)
+            if any(e.schema_version >= SCHEMA_V2 for e in legacy):
+                raise LedgerError("chained events exist but ledger meta is missing")
+            start = bridge_hash(gen, legacy) if legacy else gen
+            meta = self._store.init_ledger_meta(
+                run.run_id,
+                {
+                    "org_id": self.ledger.org_id,
+                    "namespace": run.namespace,
+                    "genesis_hash": gen,
+                    "start_hash": start,
+                    "v1_count": len(legacy),
+                    "created_ts": time.time(),
+                },
+            )
+        return meta["start_hash"]
+
+    def _append_chained(
+        self, run, event_type, payload, actor, causation_id, correlation_id,
+        idempotency_key, payload_ref, payload_hash,
+    ) -> RunEvent:
+        signer = self.ledger.signer
+        start = self._ledger_start_hash(run)
+        for _attempt in range(8):
+            head = self._store.get_chain_head(run.run_id)
+            if head and head[0] > 0:
+                tail = self._store.list_events(run.run_id, from_seq=head[0], limit=1)
+                if tail and tail[0].type == "run_sealed":
+                    raise RunSealedError("run %s is sealed; no further events" % run.run_id)
+            seq = (head[0] + 1) if head else 1
+            prev = head[1] if (head and head[1]) else start
+            event = RunEvent(
+                event_id=_new_event_id(),
+                run_id=run.run_id,
+                sequence=seq,
+                type=event_type,
+                actor=actor,
+                timestamp=canonical_timestamp(time.time()),
+                causation_id=causation_id,
+                correlation_id=correlation_id,
+                idempotency_key=idempotency_key,
+                payload=payload,
+                payload_ref=payload_ref,
+                schema_version=SCHEMA_V2,
+                event_class=_event_class_for(event_type),
+                payload_hash=payload_hash,
+                prev_hash=prev,
+                signer_id=signer.signer_id if signer else None,
+                key_id=signer.key_id if signer else None,
+            )
+            try:
+                validate_v2_strict(event)
+            except LedgerError as exc:
+                raise RunEventError(str(exc))
+            event.event_hash = compute_event_hash(event)
+            if signer:
+                event.signature = signer.sign_event_hash(event.event_hash)
+            try:
+                stored = self._store.append_event(event)
+            except ChainConflictError:
+                continue  # another writer extended the chain; rebuild on new head
+            if stored.event_id == event.event_id:
+                self._maybe_save_head(stored)
+            return stored
+        raise LedgerError("could not append: persistent chain contention on %s" % run.run_id)
+
+    def _maybe_save_head(self, ev: RunEvent, force: bool = False) -> None:
+        cfg = self.ledger
+        now = time.time()
+        last = self._last_head_ts.get(ev.run_id, 0.0)
+        due = force or (cfg.head_every_n > 0 and ev.sequence % cfg.head_every_n == 0) or (
+            cfg.head_every_s > 0 and now - last >= cfg.head_every_s
+        )
+        if not due:
+            return
+        sig = cfg.signer.sign_head(ev.run_id, ev.sequence, ev.event_hash) if cfg.signer else None
+        self._store.save_head(
+            ev.run_id,
+            {
+                "seq": ev.sequence,
+                "event_hash": ev.event_hash,
+                "key_id": cfg.signer.key_id if cfg.signer else None,
+                "signature": sig,
+                "ts": now,
+            },
+        )
+        self._last_head_ts[ev.run_id] = now
+
+    def seal_run(self, run_id: str) -> RunEvent:
+        """Append a final ``run_sealed`` event and a head. No events may follow."""
+        if not self.ledger.enabled:
+            raise RunEventError("seal_run requires the ledger (set OMEM_LEDGER=1)")
+        with self._lock:
+            head = self._store.get_chain_head(run_id)
+            if head is None:
+                raise RunEventError("cannot seal an empty run")
+            tail = self._store.list_events(run_id, from_seq=head[0], limit=1)
+            if tail and tail[0].type == "run_sealed":
+                return tail[0]  # idempotent
+            ev = self.record_event(
+                run_id, "run_sealed", {"final_seq": head[0]}, actor="system", first_party=True
+            )
+            self._maybe_save_head(ev, force=True)
+            return ev
+
+    def _is_sealed(self, run_id: str) -> bool:
+        head = self._store.get_chain_head(run_id)
+        if not head or head[0] < 1:
+            return False
+        tail = self._store.list_events(run_id, from_seq=head[0], limit=1)
+        return bool(tail) and tail[0].type == "run_sealed"
+
+    def _auto_seal(self, run_id: str) -> None:
+        """Seal on terminal transitions. Errors propagate (fail closed, never silent)."""
+        if self.ledger.enabled and self.ledger.auto_seal:
+            self.seal_run(run_id)
+
+    def export_heads(self, run_id: str) -> List[Dict[str, Any]]:
+        """Signed head records, suitable for storage by an external witness."""
+        return self._store.list_heads(run_id)
 
     # -- events -------------------------------------------------------------
 
@@ -363,9 +518,13 @@ class RunOS:
         correlation_id: Optional[str] = None,
         idempotency_key: Optional[str] = None,
         payload_ref: Optional[str] = None,
+        payload_hash: Optional[str] = None,
+        first_party: bool = False,
     ) -> RunEvent:
-        if not is_valid_run_event_type(event_type):
+        if not is_valid_run_event_type(event_type, first_party=first_party):
             raise RunEventError(f"Invalid event type: {event_type!r}")
+        if not first_party and is_first_party_only(event_type):
+            raise RunEventError(f"Event type {event_type!r} is reserved for OMem internals")
 
         with self._lock:
             run = self.get_run(run_id)
@@ -381,22 +540,28 @@ class RunOS:
                     if existing.type != event_type or existing.payload != payload_dict:
                         raise IdempotencyConflictError(run_id, idempotency_key)
                     return existing
-            seq = self._store.next_sequence(run_id)
-            event = RunEvent(
-                event_id=_new_event_id(),
-                run_id=run_id,
-                sequence=seq,
-                type=event_type,
-                actor=actor,
-                timestamp=time.time(),
-                causation_id=causation_id,
-                correlation_id=correlation_id,
-                idempotency_key=idempotency_key,
-                payload=payload_dict,
-                payload_ref=payload_ref,
-                schema_version=1,
-            )
-            stored = self._store.append_event(event)
+            if self.ledger.enabled:
+                event = stored = self._append_chained(
+                    run, event_type, payload_dict, actor, causation_id,
+                    correlation_id, idempotency_key, payload_ref, payload_hash,
+                )
+            else:
+                seq = self._store.next_sequence(run_id)
+                event = RunEvent(
+                    event_id=_new_event_id(),
+                    run_id=run_id,
+                    sequence=seq,
+                    type=event_type,
+                    actor=actor,
+                    timestamp=time.time(),
+                    causation_id=causation_id,
+                    correlation_id=correlation_id,
+                    idempotency_key=idempotency_key,
+                    payload=payload_dict,
+                    payload_ref=payload_ref,
+                    schema_version=1,
+                )
+                stored = self._store.append_event(event)
 
             run = self.get_run(run_id)
             if stored.sequence >= run.last_event_seq:
@@ -450,6 +615,7 @@ class RunOS:
             "checkpoint",
             {"checkpoint_id": chk_id},
             actor="system",
+            first_party=True,
         )
         run = self.get_run(run_id)
         run.last_checkpoint_id = chk_id
@@ -475,7 +641,7 @@ class RunOS:
         self, run_id: str, payload: Optional[Dict[str, Any]] = None
     ) -> Run:
         self.record_event(
-            run_id, "run_completed", payload or {}, actor="system"
+            run_id, "run_completed", payload or {}, actor="system", first_party=True
         )
         run = self.get_run(run_id)
         run.status = "done"
@@ -487,6 +653,7 @@ class RunOS:
                 self._state.mark_done(run.session_id)
             except SessionNotFoundError:
                 pass
+        self._auto_seal(run_id)
         return run
 
     def fail_run(self, run_id: str, reason: str = "") -> Run:
@@ -506,11 +673,12 @@ class RunOS:
                 self._state.mark_failed(run.session_id)
             except SessionNotFoundError:
                 pass
+        self._auto_seal(run_id)
         return run
 
     def declare_crash(self, run_id: str, reason: str = "") -> Run:
         self.record_event(
-            run_id, "run_crashed", {"reason": reason, "kind": "declared"}, actor="system"
+            run_id, "run_crashed", {"reason": reason, "kind": "declared"}, actor="system", first_party=True
         )
         run = self.get_run(run_id)
         run.status = "crashed"
@@ -639,15 +807,19 @@ class RunOS:
                 "label": label,
             },
             actor="system",
+            first_party=True,
         )
-        self.record_event(
-            parent.run_id,
-            "observation",
-            {
-                "kind": "fork_spawned",
-                "child_run_id": child.run_id,
-                "fork_checkpoint_id": checkpoint_id,
-            },
-            actor="system",
-        )
+        # A sealed (terminal) parent accepts no further events; the child's
+        # ``fork_created`` already records the lineage, so skip the parent-side note.
+        if not self._is_sealed(parent.run_id):
+            self.record_event(
+                parent.run_id,
+                "observation",
+                {
+                    "kind": "fork_spawned",
+                    "child_run_id": child.run_id,
+                    "fork_checkpoint_id": checkpoint_id,
+                },
+                actor="system",
+            )
         return ActiveRun(self, self.get_run(child.run_id))
