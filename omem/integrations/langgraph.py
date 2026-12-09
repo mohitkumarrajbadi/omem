@@ -158,8 +158,11 @@ class OMemCheckpointSaver:
                 actor="system",
             )
         except Exception:
-            # Never break LangGraph put path for audit dual-write failures
-            pass
+            # With the tamper-evident ledger ON, a lost audit event must not be silent:
+            # fail the put. With it off, keep the historic best-effort behavior.
+            ledger = getattr(self._run_os, "ledger", None)
+            if getattr(ledger, "enabled", False):
+                raise
 
     def put_writes(
         self,

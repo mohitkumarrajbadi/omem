@@ -10,6 +10,9 @@ import sys
 import tempfile
 import time
 
+# The public spec seed is fine for a benchmark; the library refuses it otherwise.
+os.environ.setdefault("OMEM_LEDGER_ALLOW_TEST_KEYS", "1")
+
 from omem.ledger.chain import LedgerConfig, compute_event_hash, genesis_hash
 from omem.ledger.sign import Ed25519Signer
 from omem.ledger.verify import verify_run

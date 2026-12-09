@@ -44,11 +44,24 @@ def parse_pubkey(value: str) -> bytes:
     return raw
 
 
+# Seeds that appear in the public spec / tests. Anyone can derive these private keys,
+# so they must never sign real data. Allowed only with OMEM_LEDGER_ALLOW_TEST_KEYS=1.
+PUBLIC_TEST_SEEDS = frozenset(
+    [bytes(range(32)), bytes([7] * 32), bytes([9] * 32), bytes(32), bytes([0xFF] * 32)]
+)
+ALLOW_TEST_KEYS_ENV = "OMEM_LEDGER_ALLOW_TEST_KEYS"
+
+
 class Ed25519Signer:
     def __init__(self, seed: bytes) -> None:
         ed25519, serialization = _crypto()
         if len(seed) != 32:
             raise LedgerError("Ed25519 seed must be 32 bytes")
+        if seed in PUBLIC_TEST_SEEDS and os.environ.get(ALLOW_TEST_KEYS_ENV) != "1":
+            raise LedgerError(
+                "refusing a publicly known test seed as a signing key "
+                "(test-only: set %s=1)" % ALLOW_TEST_KEYS_ENV
+            )
         self._sk = ed25519.Ed25519PrivateKey.from_private_bytes(seed)
         self.public_raw = self._sk.public_key().public_bytes(
             serialization.Encoding.Raw, serialization.PublicFormat.Raw

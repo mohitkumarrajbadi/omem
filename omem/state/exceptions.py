@@ -67,6 +67,10 @@ class RunEventError(StateError):
     """Raised when a run event cannot be appended or validated."""
 
 
+class RunSealedError(RunEventError):
+    """Raised when appending to a sealed (terminal) run."""
+
+
 class IdempotencyConflictError(RunEventError):
     """Raised when the same idempotency key is reused with a different payload."""
 

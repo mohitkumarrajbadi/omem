@@ -41,6 +41,7 @@ from .exceptions import (
     CheckpointNotFoundError,
     RunEventError,
     RunNotFoundError,
+    RunSealedError,
     SessionNotFoundError,
 )
 from .run_store import InMemoryRunStore, RunStore, SQLiteRunStore
@@ -400,7 +401,7 @@ class RunOS:
             if head and head[0] > 0:
                 tail = self._store.list_events(run.run_id, from_seq=head[0], limit=1)
                 if tail and tail[0].type == "run_sealed":
-                    raise RunEventError("run %s is sealed; no further events" % run.run_id)
+                    raise RunSealedError("run %s is sealed; no further events" % run.run_id)
             seq = (head[0] + 1) if head else 1
             prev = head[1] if (head and head[1]) else start
             event = RunEvent(
@@ -467,11 +468,26 @@ class RunOS:
             head = self._store.get_chain_head(run_id)
             if head is None:
                 raise RunEventError("cannot seal an empty run")
+            tail = self._store.list_events(run_id, from_seq=head[0], limit=1)
+            if tail and tail[0].type == "run_sealed":
+                return tail[0]  # idempotent
             ev = self.record_event(
                 run_id, "run_sealed", {"final_seq": head[0]}, actor="system"
             )
             self._maybe_save_head(ev, force=True)
             return ev
+
+    def _is_sealed(self, run_id: str) -> bool:
+        head = self._store.get_chain_head(run_id)
+        if not head or head[0] < 1:
+            return False
+        tail = self._store.list_events(run_id, from_seq=head[0], limit=1)
+        return bool(tail) and tail[0].type == "run_sealed"
+
+    def _auto_seal(self, run_id: str) -> None:
+        """Seal on terminal transitions. Errors propagate (fail closed, never silent)."""
+        if self.ledger.enabled and self.ledger.auto_seal:
+            self.seal_run(run_id)
 
     def export_heads(self, run_id: str) -> List[Dict[str, Any]]:
         """Signed head records, suitable for storage by an external witness."""
@@ -621,6 +637,7 @@ class RunOS:
                 self._state.mark_done(run.session_id)
             except SessionNotFoundError:
                 pass
+        self._auto_seal(run_id)
         return run
 
     def fail_run(self, run_id: str, reason: str = "") -> Run:
@@ -640,6 +657,7 @@ class RunOS:
                 self._state.mark_failed(run.session_id)
             except SessionNotFoundError:
                 pass
+        self._auto_seal(run_id)
         return run
 
     def declare_crash(self, run_id: str, reason: str = "") -> Run:
@@ -774,14 +792,17 @@ class RunOS:
             },
             actor="system",
         )
-        self.record_event(
-            parent.run_id,
-            "observation",
-            {
-                "kind": "fork_spawned",
-                "child_run_id": child.run_id,
-                "fork_checkpoint_id": checkpoint_id,
-            },
-            actor="system",
-        )
+        # A sealed (terminal) parent accepts no further events; the child's
+        # ``fork_created`` already records the lineage, so skip the parent-side note.
+        if not self._is_sealed(parent.run_id):
+            self.record_event(
+                parent.run_id,
+                "observation",
+                {
+                    "kind": "fork_spawned",
+                    "child_run_id": child.run_id,
+                    "fork_checkpoint_id": checkpoint_id,
+                },
+                actor="system",
+            )
         return ActiveRun(self, self.get_run(child.run_id))

@@ -84,11 +84,22 @@ its `prev_hash` is `SHA-256("omem.bridge.v2\0" || genesis ":" count ":" digest(v
   who wrote them; or when. The digest encoding is Python-specific, not portable.
 * v1 events after a v2 event are a downgrade and report `BROKEN`.
 
-## 7. Known limits
+## 7. Known limits (read before relying on this)
 
-Integrity of a log vs. an attacker with full write access to log, heads and keys is not provided without an
-external witness or pinned public key. Signing keys are local files in this phase; agent identity, delegation
-and key rotation are out of scope here.
+What a passing `omem verify` does **not** establish:
+
+1. **Tail truncation** is invisible without an anchor: a verified `run_sealed`, `--expect-head`, or a signed head that lies beyond the cut. A crashed run is never sealed.
+2. **A writer with full write access** to the events, the heads table and the signing key (or an attacker who can re-sign with a key *you did not pin*) can rewrite history undetectably. Protection requires a public key obtained out of band (`--pubkey`) **or** a head held by an external witness. Heads stored in the same database are not a witness.
+3. **Heads are written at append time** (every N events / T seconds, plus seal); there is no background timer, so an idle run has no fresh head.
+4. **Unsigned chains** prove internal consistency only. Without signatures anyone able to rewrite the log can recompute every hash.
+5. **No trusted time.** `ts_us` is the writer's clock; the ledger proves order, not when.
+6. **No confidentiality.** Payloads are stored in clear. Hashes of `payload_ref` content are commitments; the verifier does not fetch or check the referenced content.
+7. **v1 bridge** limits are in section 6. The legacy digest encoding is Python-specific.
+8. **Key management is minimal.** Keys are local 0600 files (POSIX permission check only). No rotation, revocation, HSM or multi-signer support. Public spec seeds (`00..1f`, `07*32`, `09*32`, all-zero, all-ff) are refused as signing keys unless `OMEM_LEDGER_ALLOW_TEST_KEYS=1`; this is a guard, not a security boundary.
+9. **Tenancy:** `org_id` is taken from `OMEM_ORG_ID` (default `local`) or `LedgerConfig`; omem-cloud does not yet set it per tenant, so the org binding in the genesis hash is only as meaningful as that configuration.
+10. **Auto-seal** (on `complete_run` / `fail_run`, when the ledger is on) makes a run terminal: later events, including `resume_run` on a failed run, are refused. Disable with `OMEM_LEDGER_AUTOSEAL=0`.
+11. **Scope:** only the SQLite and in-memory stores are implemented and tested. Other stores must pass `tests/conformance`. Not independently audited; passes local tests only.
+12. **Read-only verification** uses SQLite `mode=ro` (or `immutable=1` when no `-wal` exists). With a live WAL SQLite may maintain the `-shm` index file; the main database and WAL are not modified. `immutable=1` must not be used against a database that is being written concurrently.
 
 ## 8. Test vectors
 
