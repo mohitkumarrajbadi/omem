@@ -1676,6 +1676,103 @@ def diff_cmd(ctx: click.Context, run_a: str, run_b: str, session_id: str, db_pat
 cli.add_command(run_group)
 
 
+@run_group.command("seal")
+@click.option("--run", "run_id", required=True, help="Run id.")
+@click.option("--session", "session_id", required=True, help="Thread / session id.")
+@click.option("--db", "db_path", default=None, help="SQLite path.")
+@click.pass_context
+def run_seal(ctx: click.Context, run_id: str, session_id: str, db_path: Optional[str]):
+    """Append a final run_sealed event (no events may follow)."""
+    db = db_path or (ctx.obj or {}).get("db_path")
+    agent = _get_run_agent(session_id, db)
+    ev = agent.runs.seal_run(run_id)
+    success(f"sealed run={run_id} seq={ev.sequence} head={ev.event_hash}")
+
+
+@click.group("ledger")
+def ledger_group():
+    """Tamper-evident ledger tools (keys)."""
+
+
+@ledger_group.command("keygen")
+@click.option("--out", required=True, type=click.Path(), help="Write the private seed (hex) here, mode 0600.")
+def ledger_keygen(out: str):
+    """Generate an Ed25519 signing key (needs the 'secure' extra)."""
+    from ..ledger.chain import LedgerError
+    from ..ledger.sign import Ed25519Signer
+
+    try:
+        signer = Ed25519Signer.generate()
+    except LedgerError as exc:
+        raise click.ClickException(str(exc))
+    seed_hex = signer._sk.private_bytes(
+        __import__("cryptography.hazmat.primitives.serialization", fromlist=["x"]).Encoding.Raw,
+        __import__("cryptography.hazmat.primitives.serialization", fromlist=["x"]).PrivateFormat.Raw,
+        __import__("cryptography.hazmat.primitives.serialization", fromlist=["x"]).NoEncryption(),
+    ).hex()
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(seed_hex + "\n")
+    click.echo(f"key_id={signer.key_id}")
+    click.echo(f"public_key={signer.public_hex}")
+    click.echo(f"Use OMEM_LEDGER_KEY_FILE={out} to sign; pass the public key to 'omem verify --pubkey'.")
+
+
+@click.command("verify")
+@click.argument("run_id")
+@click.option("--db", "db_path", default=None, help="SQLite path (default ~/.omem/brain.db).")
+@click.option("--pubkey", default=None, help="Ed25519 public key (hex or file), obtained out of band.")
+@click.option("--org", default=None, help="Org id for the genesis hash (default: stored with the run).")
+@click.option("--expect-head", default=None, help="Event hash held by a witness; must be present.")
+@click.option("--require-sealed", is_flag=True, help="Exit 1 unless the result is VALID_SEALED.")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def verify_cmd(ctx, run_id, db_path, pubkey, org, expect_head, require_sealed, as_json):
+    """Verify a run's hash chain. Exit 0 = valid (and sealed if --require-sealed)."""
+    from ..ledger.chain import LedgerError
+    from ..ledger.readonly import load_run_readonly
+    from ..ledger.sign import parse_pubkey
+    from ..ledger.verify import UNCHAINED, VALID_SEALED, verify_run
+
+    db = db_path or (ctx.obj or {}).get("db_path") or os.path.expanduser("~/.omem/brain.db")
+    try:
+        loaded = load_run_readonly(db, run_id)  # strictly read-only: never migrates
+    except FileNotFoundError:
+        raise click.ClickException(f"database not found: {db}")
+    except Exception as exc:
+        raise click.ClickException(f"cannot read {db} read-only: {exc}")
+    if not loaded["run_found"] and not loaded["events"]:
+        raise click.ClickException(f"run not found: {run_id}")
+    meta = loaded["meta"]
+    try:
+        pk = parse_pubkey(pubkey) if pubkey else None
+    except LedgerError as exc:
+        raise click.ClickException(str(exc))
+    res = verify_run(
+        loaded["events"],
+        run_id=run_id,
+        org_id=org or (meta or {}).get("org_id") or "local",
+        namespace=(meta or {}).get("namespace") or loaded["namespace"] or "default",
+        pubkey=pk,
+        expect_head=expect_head,
+        heads=loaded["heads"],
+    )
+    if as_json:
+        click.echo(json.dumps(res.to_dict(), indent=2))
+    else:
+        click.echo(f"{res.state}  run={run_id} events={res.events} v1_prefix={res.v1_prefix} signatures={res.signatures} anchor={res.anchor}")
+        for e in res.errors:
+            click.echo(f"  ERROR seq={e['seq']} {e['code']}: {e['msg']}")
+        for w in res.warnings:
+            click.echo(f"  warn: {w}")
+    bad = (not res.ok) or res.state == UNCHAINED or (require_sealed and res.state != VALID_SEALED)
+    ctx.exit(1 if bad else 0)
+
+
+cli.add_command(ledger_group)
+cli.add_command(verify_cmd)
+
+
 # ---------------------------------------------------------------------------
 # omem context — Context Engine CLI (Phase 3)
 # ---------------------------------------------------------------------------
