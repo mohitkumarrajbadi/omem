@@ -238,10 +238,11 @@ class TestDeletion:
         assert len(report.errors) > 0
 
     def test_delete_memory_id(self, gov, mock_omem):
-        mock_omem.delete.return_value = True
+        # delete_scope is erasure: it must hard-delete (erase), not soft-delete in memory
+        mock_omem.erase.return_value = True
         report = gov.delete_scope("memory_id", "mem-abc")
         assert report.deleted_memories == 1
-        mock_omem.delete.assert_called_with("mem-abc")
+        mock_omem.erase.assert_called_with("mem-abc")
 
     def test_delete_namespace_lists_and_deletes(self, gov, mock_omem):
         mems = [MagicMock(id=f"m{i}") for i in range(3)]

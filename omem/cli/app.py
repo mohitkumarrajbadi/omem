@@ -1241,7 +1241,7 @@ def version():
 
 @click.group("state")
 def state_group():
-    """Session state — Git-like snapshots, rollback, fork, and checkpoints.
+    """Session state — snapshots, rollback, fork, and checkpoints.
 
     \b
     Examples:

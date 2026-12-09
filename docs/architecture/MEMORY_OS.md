@@ -32,7 +32,7 @@ sustained with ANN indexing in Rust; LanceDB secondary (deferred); GA JWT tenanc
 | Charter | Code | Status |
 |---------|------|--------|
 | Memory (cognitive objects) | `omem.memory.MemoryOS`, `omem.types.Memory` | Stable + TOOL/SKILL |
-| State (git-like) | `omem.state.StateOS` | Stable |
+| State (snapshot / rollback / fork) | `omem.state.StateOS` | Stable |
 | Context (token pack) | `omem.context.ContextEngine` | Stable |
 | Knowledge graph | `omem.knowledge` + `omem.core.graph` | Beta + Rust BFS |
 | Governance / Observe | `omem.governance`, `omem.observe` | Cross-cutting |
