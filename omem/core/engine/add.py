@@ -2,6 +2,8 @@
 
 import logging
 import time
+import contextvars
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -16,6 +18,25 @@ from ..utils.metrics import metrics
 from .utils import _DEDUP_THRESHOLD, _TOKENIZER, _fast_hash, _token_hash
 
 logger = logging.getLogger(__name__)
+
+# Per-call side channel so ``add()`` keeps returning a plain id while ``add_ex()`` can report why.
+_ADD_INFO: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("omem_add_info", default=None)
+
+
+@dataclass(frozen=True)
+class AddResult:
+    """Outcome of ``add_ex``: the id plus an explicit duplicate / near-duplicate signal."""
+
+    id: str
+    deduplicated: bool = False
+    existing_id: Optional[str] = None
+    near_dup_of: Optional[str] = None
+
+
+def _note(**kw: Any) -> None:
+    info = _ADD_INFO.get()
+    if info is not None:
+        info.update(kw)
 
 
 def _scoped_memory_id(namespace: str, content: str) -> str:
@@ -64,9 +85,11 @@ class AddMixin:
             now = time.time()
             conf = confidence if confidence is not None else 1.0
 
+            near_of: Optional[str] = None
             if self._dedup_enabled and not force:
-                dedup_id = self._check_dedup(vector, content, namespace)
+                dedup_id, near_of = self._check_dedup(vector, content, namespace)
                 if dedup_id:
+                    _note(deduplicated=True, existing_id=dedup_id)
                     return dedup_id
 
             current_size = self.kv.size
@@ -79,10 +102,12 @@ class AddMixin:
                 if mem_id in self.kv:
                     existing = self.kv.get(mem_id)
                     if existing is not None and self._same_memory(existing, content, namespace):
+                        _note(deduplicated=True, existing_id=mem_id)
                         return mem_id  # true duplicate: same content, same namespace
                     # id hit with different content/namespace: never drop the new memory
                     new_id = self._collision_free_id(mem_id, namespace, content)
                     if new_id in self.kv:  # an earlier collision already stored this exact content
+                        _note(deduplicated=True, existing_id=new_id)
                         return new_id
                     self._on_id_collision(mem_id, new_id, namespace)
                     mem_id = new_id
@@ -107,7 +132,7 @@ class AddMixin:
                     content=content,
                     vector=vector,
                     timestamp=now,
-                    metadata=metadata or {},
+                    metadata=({**(metadata or {}), "near_dup_of": near_of} if near_of else (metadata or {})),
                     importance=imp,
                     initial_importance=imp,
                     namespace=namespace,
@@ -139,6 +164,8 @@ class AddMixin:
 
                 self.working_memory.clear()
 
+            if near_of:
+                _note(near_dup_of=near_of)
             ingest = ingest_experience(
                 self.knowledge_graph,
                 memory_id=mem_id,
@@ -199,9 +226,26 @@ class AddMixin:
         metrics.increment("id_collision")
         logger.warning("memory id collision on %s in namespace %r; stored as %s", old_id, namespace, new_id)
 
-    def _check_dedup(self, vector: np.ndarray, content: str, namespace: str = "default") -> Optional[str]:
+    def add_ex(self, content: str, **kwargs: Any) -> AddResult:
+        """Like ``add`` but reports whether the memory was a duplicate or a linked near-duplicate."""
+        info: Dict[str, Any] = {}
+        token = _ADD_INFO.set(info)
+        try:
+            mem_id = self.add(content, **kwargs)
+        finally:
+            _ADD_INFO.reset(token)
+        return AddResult(
+            id=mem_id,
+            deduplicated=bool(info.get("deduplicated")),
+            existing_id=info.get("existing_id"),
+            near_dup_of=info.get("near_dup_of"),
+        )
+
+    def _check_dedup(self, vector: np.ndarray, content: str, namespace: str = "default"):
+        """Return ``(exact_duplicate_id, near_duplicate_id)`` within the namespace."""
+        near: Optional[str] = None
         if self.vector_index.size == 0:
-            return None
+            return None, None
         # Namespace-scoped: look at several candidates and only accept one from the same namespace.
         # LIMIT: only the 32 nearest candidates (any namespace) are inspected; a same-namespace
         # duplicate ranked below 32 other-namespace near-matches is missed (stored as a new memory).
@@ -210,16 +254,19 @@ class AddMixin:
         ns = namespace or "default"
         for top_score, top_idx in zip(scores, indices):
             top_score, top_idx = float(top_score), int(top_idx)
-            if top_score > _DEDUP_THRESHOLD and 0 <= top_idx < len(self._id_order):
+            if top_score > self.dedup_threshold and 0 <= top_idx < len(self._id_order):
                 existing_id = self._id_order[top_idx]
                 existing = self.kv.get(existing_id)
                 if existing and (existing.namespace or "default") == ns and existing.active:
+                    if existing.content != content:
+                        near = near or existing_id  # similar but different: keep both, link them
+                        continue
                     existing.access_count += 1
                     existing.last_accessed = time.time()
                     existing.evidence_count += 1
                     existing.freshness = time.time()
-                    return existing_id
-        return None
+                    return existing_id, None
+        return None, near
 
     def add_batch(
         self,

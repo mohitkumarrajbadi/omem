@@ -29,6 +29,7 @@ def test_exact_duplicate_is_visible(mem):
 
 def test_near_duplicate_is_stored_and_linked_not_dropped(mem):
     first = mem.add_ex(A, namespace="ns", importance=0.9)
+    mem.brain.dedup_threshold = -1.0  # embedder-independent: any same-namespace candidate counts as near
     r = mem.add_ex(B, namespace="ns", importance=0.9)
     assert r.deduplicated is False and r.near_dup_of == first.id and r.id != first.id
     assert mem.get(r.id).content == B and mem.get(first.id).content == A
