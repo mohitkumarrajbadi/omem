@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Ledger signing keys on non-POSIX platforms (Windows):** loading a key file now requires
+  `OMEM_LEDGER_ALLOW_INSECURE_KEY_PERMS=1` (loud warning), because file permissions cannot be verified there.
+  Windows key support is experimental. Chain-conflict retries are configurable (`OMEM_LEDGER_APPEND_RETRIES`,
+  default 32) with jittered backoff.
+
 - **Audit no longer stores recall query text.** New `recall` audit rows carry `query_len` and, only
   when `OMEM_TENANT_HMAC_KEY` is set, a per-tenant `query_hmac` tag. **Existing `audit.db` files may
   still contain plaintext recall queries** (the old `query` field, first 200 characters) from earlier

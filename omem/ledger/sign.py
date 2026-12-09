@@ -5,9 +5,12 @@ Hash chaining never imports this module.
 
 from __future__ import annotations
 
+import logging
 import os
 
 from .chain import LedgerError, sha256_hex
+
+logger = logging.getLogger(__name__)
 
 SIG_DOMAIN = b"omem.sig.v2\x00"
 HEAD_DOMAIN = b"omem.head.v2\x00"
@@ -50,6 +53,11 @@ PUBLIC_TEST_SEEDS = frozenset(
     [bytes(range(32)), bytes([7] * 32), bytes([9] * 32), bytes(32), bytes([0xFF] * 32)]
 )
 ALLOW_TEST_KEYS_ENV = "OMEM_LEDGER_ALLOW_TEST_KEYS"
+INSECURE_PERMS_ENV = "OMEM_LEDGER_ALLOW_INSECURE_KEY_PERMS"
+
+
+def _is_posix() -> bool:
+    return os.name == "posix"
 
 
 class Ed25519Signer:
@@ -75,14 +83,32 @@ class Ed25519Signer:
 
     @classmethod
     def from_file(cls, path: str) -> "Ed25519Signer":
-        """Load a hex seed. Refuses files readable/writable by group or others (POSIX)."""
-        if os.name == "posix":
+        """Load a hex seed.
+
+        POSIX: refuses files readable/writable by group or others.
+        Non-POSIX (Windows): file modes do not exist, so permissions CANNOT be verified; the load is
+        refused unless ``OMEM_LEDGER_ALLOW_INSECURE_KEY_PERMS=1`` is set (then it proceeds with a loud
+        warning). Windows key support is experimental (see docs/LIMITATIONS.md).
+        """
+        if _is_posix():
             mode = os.stat(path).st_mode & 0o777
             if mode & 0o077:
                 raise LedgerError(
                     "refusing to load signing key %s with mode %o; run: chmod 600 %s"
                     % (path, mode, path)
                 )
+        elif os.environ.get(INSECURE_PERMS_ENV) != "1":
+            raise LedgerError(
+                "cannot verify the permissions of signing key %s on this platform (no POSIX file modes); "
+                "refusing to load it. Windows key support is experimental: restrict the file to your user "
+                "yourself, then set %s=1 to proceed" % (path, INSECURE_PERMS_ENV)
+            )
+        else:
+            logger.warning(
+                "INSECURE: loading signing key %s WITHOUT a permission check (%s=1). Anyone who can read this "
+                "file can forge signed ledger events. Windows key support is experimental.",
+                path, INSECURE_PERMS_ENV,
+            )
         with open(path) as fh:
             try:
                 return cls(bytes.fromhex(fh.read().strip()))
