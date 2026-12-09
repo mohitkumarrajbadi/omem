@@ -5,7 +5,6 @@ import pytest
 
 from omem.ledger.chain import LedgerConfig
 from omem.ledger.verify import BROKEN, VALID_ANCHORED, verify_run
-
 from omem.state import RunEventError, RunOS
 from omem.state.run_store import SQLiteRunStore
 
