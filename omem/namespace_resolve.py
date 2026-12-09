@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Tuple
 
 BRIDGE_PRIMARY = "personal"
 BRIDGE_LEGACY = "global"
