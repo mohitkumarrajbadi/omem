@@ -145,6 +145,9 @@ class LedgerConfig:
     head_every_n: int = 100
     head_every_s: float = 60.0
     auto_seal: bool = True  # seal on complete_run/fail_run when the ledger is enabled
+    append_retries: int = 32  # attempts per append when another writer extends the chain
+    backoff_base_s: float = 0.002  # full-jitter exponential backoff between attempts
+    backoff_cap_s: float = 0.05
 
     @classmethod
     def from_env(cls) -> "LedgerConfig":
@@ -153,6 +156,12 @@ class LedgerConfig:
         cfg = cls(enabled=on, org_id=os.environ.get("OMEM_ORG_ID", "local"))
         if os.environ.get("OMEM_LEDGER_AUTOSEAL", "1").strip().lower() in ("0", "false", "off", "no"):
             cfg.auto_seal = False
+        raw_retries = os.environ.get("OMEM_LEDGER_APPEND_RETRIES")
+        if raw_retries:
+            try:
+                cfg.append_retries = max(1, int(raw_retries))
+            except ValueError:
+                pass  # keep the default; a typo must not disable retries
         key_file = os.environ.get("OMEM_LEDGER_KEY_FILE")
         if key_file and on:
             from .sign import Ed25519Signer

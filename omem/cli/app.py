@@ -1713,6 +1713,13 @@ def ledger_keygen(out: str):
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(seed_hex + "\n")
+    if os.name != "posix":
+        click.echo(
+            "WARNING: this platform has no POSIX file modes, so the key file is NOT access-restricted. "
+            "Restrict it to your user yourself; loading it later needs OMEM_LEDGER_ALLOW_INSECURE_KEY_PERMS=1 "
+            "(Windows key support is experimental).",
+            err=True,
+        )
     click.echo(f"key_id={signer.key_id}")
     click.echo(f"public_key={signer.public_hex}")
     click.echo(f"Use OMEM_LEDGER_KEY_FILE={out} to sign; pass the public key to 'omem verify --pubkey'.")

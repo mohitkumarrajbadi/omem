@@ -59,10 +59,14 @@ See [`omem-cloud/PRODUCTION_READINESS.md`](../../omem-cloud/PRODUCTION_READINESS
   HMAC tag only when `OMEM_TENANT_HMAC_KEY` is set). In-memory trace events still carry the
   first 80 characters of a recall query for the lifetime of the process.
 
-## Ledger on Windows
+## Ledger on Windows (experimental)
 
-- The tamper-evident ledger is tested on Linux and macOS. On Windows, POSIX file modes do not exist, so
-  the 0600 signing-key-file check cannot be enforced (the key loader refuses files whose mode is group/
-  world accessible, which Windows reports for every file: signing with a key file is effectively
-  unsupported there). Under heavy multi-process contention the writer can exhaust its chain-conflict
-  retries and raise `LedgerError` (fail closed; the chain is not forked). Two tests are skipped on Windows for these reasons.
+- The tamper-evident ledger is tested on Linux and macOS; Windows support is **experimental**.
+- POSIX file modes do not exist on Windows, so the signing-key permission check cannot run there. The key
+  loader therefore **refuses to load a key file on non-POSIX platforms unless
+  `OMEM_LEDGER_ALLOW_INSECURE_KEY_PERMS=1`** is set (exact value `1`); with it set, the key loads with a loud
+  warning and you must restrict the file to your user yourself. (An earlier version silently skipped the
+  check on Windows; that was the unsafe default this replaces.) A real ACL check is tracked in #22.
+- `omem ledger keygen` on Windows warns that the file is not access-restricted.
+- Chain-conflict retries are configurable (`OMEM_LEDGER_APPEND_RETRIES`, default 32) with jittered
+  exponential backoff; exhausting them raises `LedgerError` (fail closed; the chain is never forked).

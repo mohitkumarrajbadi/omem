@@ -15,6 +15,7 @@ Idempotency (§0A.4): L1 record dedupe only — does not guarantee external effe
 from __future__ import annotations
 
 import logging
+import random
 import threading
 import time
 import uuid
@@ -176,6 +177,9 @@ class ActiveRun:
             label=label,
             worker_id=worker_id,
         )
+
+
+_sleep = time.sleep  # indirection so tests can observe backoff without waiting
 
 
 def _event_class_for(event_type: str) -> str:
@@ -407,7 +411,8 @@ class RunOS:
     ) -> RunEvent:
         signer = self.ledger.signer
         start = self._ledger_start_hash(run)
-        for _attempt in range(8):
+        retries = max(1, int(getattr(self.ledger, "append_retries", 8)))
+        for _attempt in range(retries):
             head = self._store.get_chain_head(run.run_id)
             if head and head[0] > 0:
                 tail = self._store.list_events(run.run_id, from_seq=head[0], limit=1)
@@ -444,7 +449,11 @@ class RunOS:
             try:
                 stored = self._store.append_event(event)
             except ChainConflictError:
-                continue  # another writer extended the chain; rebuild on new head
+                # another writer extended the chain; rebuild on the new head after a jittered backoff
+                if _attempt < retries - 1:
+                    cap = min(self.ledger.backoff_cap_s, self.ledger.backoff_base_s * (2 ** _attempt))
+                    _sleep(random.uniform(0, cap))
+                continue
             if stored.event_id == event.event_id:
                 self._maybe_save_head(stored)
             return stored
